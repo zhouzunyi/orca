@@ -1,0 +1,36 @@
+001 G3 plan 实际应用的政策/模板版本记录
+生成日期：2026-12-25
+仓库基线：feat/001-deskdive-optional，HEAD f7a8f1d329af4af80a5e45da0bf95e23d8c09620（spec 状态接受提交；spec 关注点决定提交 34aa0b0384713b9d2afcb3ad37aa75ee78d18638；intent 已接受提交 853e93165bf921ccda7ede68b14916565456cc15；基于 origin/main 68c8190c）
+说明：本次按 playbook Build / plan mode 官方四节模板重写 G3 计划，不复制模板文件进仓库。
+
+一、仓库政策与规范
+- AGENTS.md
+  git blob：ec8b33b66639efd989784b65508757414ba89b4c
+  sha256：9570eda8f805c5b89149a073b4c66b5acb67ce3fbe327b4d974ff86cb73d6082
+  应用：Checks、Repo Rules、Design System、Electron UI Validation、Code Style、First-Class Citizens（跨平台/远程/移动/folder 工作区）。
+- docs/STYLEGUIDE.md
+  git blob：09fb79eb59bd5fe8d536db52db0e4050718547e2
+  sha256：fa4d9170986dae564d69b0c647046f4ee9186995d40731eeb2288fabefae2837
+  应用：Settings 界面布局、颜色/间距/排版 token、shadcn 组件与交互规范。
+- docs/agents-md-refs/cross-platform-support.md
+  git blob：53829c75d38108cfd608d94070e6567a948c024e
+  sha256：cafad4a493618b7451a8ab3f554daf8b7bfe5d10716f98feccb203b26e54ef5e
+  应用：跨平台运行期守卫、Windows 路径/进程约定、不假设单一平台。
+- .github/CONTRIBUTING.md
+  sha256：01dd548c8b3671c4c37ea0ae572a2770ad454ee6543331334bfff134b04e3f27
+  应用：本地测试目标选择、类型检查命令与检查前规则。
+
+二、需求文档版本
+- .workflow/001/intent.md
+  sha256：44cc87eafe92a21c68ee5f7ba103008d771fec1f846b679072a04f11b13ca734
+  应用：已接受 G1 意图、约束与作者信息。
+- .workflow/001/spec.md
+  sha256：d5d450e7cf63781855e4c2fea9e8c33af128b842c0fdd56e69fb3451f0989c6e
+  应用：已接受的 spec（含 owner 对 6 个关注点的决定：一键官方 Release 下载并校验 SHA-256、不捆绑、v0.4.2 锁定、启停回退规则、schema/Confirm 处理路径、未签名信任模型与发布门禁）。
+
+三、Bot 技能/模板版本
+- C:\Users\57779\.orca\bots\bot\skills\dev-workflow\references\plan-template.md
+  sha256：e295d3b7b7909fe524928f90176afda673d0088f749736db422d653ce37188b6（经实际重新计算一致）
+  应用：官方 playbook Build / plan mode 四节模板（来源/作者/状态 + 改动文件/工作顺序/风险/证明）。
+- 任务简报中的官方 plan mode 提示词与四节结构要求（同模板来源，未另存文件）。
+- 旧版 plan（commit 495f0aae）已由 f0c12e4e 撤回，不再沿用旧模板。
