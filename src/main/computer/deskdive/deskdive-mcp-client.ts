@@ -227,16 +227,20 @@ export class DeskDiveMcpClient {
       } catch {
         continue
       }
-      if (!isJsonRpcResponse(raw) || typeof raw.id !== 'number') {
+      if (!isJsonRpcResponse(raw)) {
+        continue
+      }
+      const messageId = raw.id
+      if (typeof messageId !== 'number') {
         continue
       }
       const message = raw
-      const pending = this.pending.get(message.id)
+      const pending = this.pending.get(messageId)
       if (!pending) {
         continue
       }
       clearTimeout(pending.timer)
-      this.pending.delete(message.id)
+      this.pending.delete(messageId)
       if (message.error) {
         pending.reject(mapDeskDiveRpcError(message.error))
       } else {

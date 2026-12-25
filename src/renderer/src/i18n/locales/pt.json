@@ -3793,7 +3793,7 @@
       "actionFailed": "Computer Use backend action failed",
       "loading": "Checking backend status...",
       "installTitle": "DeskDive installation",
-      "installedVersion": "{{path}} ? v{{version}}",
+      "installedVersion": "{{path}} · v{{version}}",
       "search": {
         "backend": "backend provider",
         "deskdive": "deskdive",

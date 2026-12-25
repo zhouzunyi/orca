@@ -59,6 +59,7 @@
 - **`src/main/computer/deskdive/deskdive-mapping.test.ts`（新增）：** 验证工具结果与错误码映射、能力位降级、Confirm 等待或拒绝不自动批准以及不伪造元素树或索引。
 - **`src/main/computer/sidecar-transport/computer-sidecar-process.test.ts`：** 补充配置快照传递、配置变化重建、在途结束后回收与关闭清理的侧车测试。
 - **`config/build-plugins/main-chunk-budget-guard.ts`、`config/electron-builder.config.cjs`、`config/scripts/orcad-distribution/server-bundle/orcad-entry-build.mjs`、`src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts` 与 `orcad-standalone-artifacts.ts`：** 核对 adapter 代码进入现有 sidecar 打包、`computer-sidecar` 1 MiB 包体预算与 Orca 安装包或远程清单不新增 DeskDive 二进制或脚本。
+- **`.oxfmtrc.json`：** 将 `.workflow/**` 加入格式器忽略项，保留工作流文档自定义展示体与行尾两空格硬换行（格式器会改写这些规则）。
 - **不修改 `AGENTS.md`、`.workflow/001/intent.md` 或无关功能模块。**
 
 ## 工作顺序
