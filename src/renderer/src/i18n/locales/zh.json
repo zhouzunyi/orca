@@ -1648,6 +1648,42 @@
     "mobile": {
       "teamDisabledRelay": "你的团队已关闭 Orca Relay，请使用局域网"
     },
+    "computerUseProvider": {
+      "title": "Computer Use backend",
+      "description": "Choose the built-in backend or install DeskDive as an optional Windows provider.",
+      "download": "Download and install DeskDive",
+      "installing": "Downloading and verifying...",
+      "enable": "Enable DeskDive",
+      "disable": "Use default backend",
+      "check": "Test installation",
+      "checkUpdate": "Check for updates",
+      "pathLabel": "DeskDive install directory",
+      "pathPlaceholder": "Install directory (default: Local AppData\\Orca\\deskdive)",
+      "notInstalled": "Not installed",
+      "ready": "Ready",
+      "unverified": "Unverified version",
+      "notSupported": "DeskDive optional backend is only supported on Windows.",
+      "defaultBackend": "Default built-in backend",
+      "deskdiveBackend": "DeskDive (optional)",
+      "riskTitle": "Third-party app risk",
+      "risk": "DeskDive is an unsigned third-party desktop app. Only install from the official GitHub Release, verify SHA-256, confirm the install path, and keep Orca permissions and DeskDive confirmations enabled.",
+      "enabledDescription": "DeskDive is the active Computer Use provider for this host.",
+      "defaultDescription": "Existing Computer Use remains the default provider.",
+      "disabledMessage": "Switched back to the default backend.",
+      "enabledMessage": "DeskDive is enabled for new Computer Use requests.",
+      "updateTitle": "DeskDive version status",
+      "statusTitle": "Backend status",
+      "errorTitle": "Backend error",
+      "loadFailed": "Could not load Computer Use backend status",
+      "actionFailed": "Computer Use backend action failed",
+      "loading": "Checking backend status...",
+      "installTitle": "DeskDive installation",
+      "search": {
+        "backend": "backend provider",
+        "deskdive": "deskdive",
+        "download": "download update"
+      }
+    },
     "computerUse": {
       "teamDisabled": "你的团队已关闭“计算机控制”"
     },

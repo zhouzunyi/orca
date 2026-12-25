@@ -24,6 +24,7 @@ import { applyProxyToElectronUpdaterSession } from '../../updater/lifecycle/elec
 import { getLoadedBrowserSessionRegistry } from '../../browser/loaded-browser-singletons'
 import { prepareLocalWorktreeRootsForRepos } from '../../workspaces/creation/worktree-root-preparation'
 import { scheduleCurrentWorktreeBaseDirectoryWatcherSync } from '../worktrees/creation/worktree-base-directory-watcher'
+import { syncComputerProviderConfig } from '../../computer/computer-provider-service'
 import { haveSameDisabledTuiAgents } from '../../../shared/agent-launch/catalog/tui-agent-selection'
 import {
   claimHeldHermesRepair,
@@ -179,6 +180,9 @@ export async function applySettingsUpdateSideEffects(args: {
   }
   if (APPEARANCE_MENU_KEYS.some((key) => key in sanitizedArgs)) {
     rebuildAppMenu()
+  }
+  if ('computerUseProvider' in sanitizedArgs || 'deskdiveExecutablePath' in sanitizedArgs) {
+    syncComputerProviderConfig()
   }
 
   // Emit only allowlisted keys without raw values; new value kinds require matching schema support.

@@ -34,7 +34,10 @@ export const getComputerUsePaneSearchEntries = createLocalizedCatalog(() => [
         'auto.components.settings.computer.use.search.798be54d7e',
         'automation'
       ),
-      ...translateSearchKeyword('auto.components.settings.computer.use.search.6e88da3508', 'skill')
+      ...translateSearchKeyword('auto.components.settings.computer.use.search.6e88da3508', 'skill'),
+      ...translateSearchKeyword('settings.computerUseProvider.search.backend', 'backend provider'),
+      ...translateSearchKeyword('settings.computerUseProvider.search.deskdive', 'deskdive'),
+      ...translateSearchKeyword('settings.computerUseProvider.search.download', 'download update')
     ]
   }
 ])

@@ -14,6 +14,11 @@ import { validateComputerSidecarPasteText } from '../action-contracts/computer-s
 import { assertTeamAllowsComputerUse } from '../computer-team-policy'
 import { getForkedChildEntryPath } from '../../worker-threads/forked-child-entry-path'
 import {
+  DEFAULT_COMPUTER_PROVIDER_CONFIG,
+  serializeComputerProviderConfig,
+  type ComputerProviderConfig
+} from '../../../shared/computer/computer-provider-types'
+import {
   ComputerSidecarProcess,
   computerSidecarMissingMessage,
   type ComputerSidecarMethod
@@ -24,6 +29,22 @@ export const COMPUTER_SIDECAR_ENTRY_FILENAME = 'computer-sidecar.js'
 export { computerSidecarMissingMessage }
 
 let sidecar: ComputerSidecarProcess | null = null
+let providerConfig: ComputerProviderConfig = DEFAULT_COMPUTER_PROVIDER_CONFIG
+
+export function setComputerProviderConfig(config: ComputerProviderConfig): void {
+  const previous = serializeComputerProviderConfig(providerConfig)
+  const next = serializeComputerProviderConfig(config)
+  providerConfig = config
+  if (previous === next) {
+    return
+  }
+  resetComputerSidecar()
+}
+
+export function resetComputerSidecar(): void {
+  sidecar?.shutdown()
+  sidecar = null
+}
 
 export async function callComputerSidecarListApps(): Promise<ComputerListAppsResult> {
   return (await getComputerSidecar().call('listApps', {})) as ComputerListAppsResult
@@ -73,7 +94,10 @@ export async function callComputerSidecarAction(
 function getComputerSidecar(): ComputerSidecarProcess {
   assertTeamAllowsComputerUse()
   if (!sidecar) {
-    sidecar = new ComputerSidecarProcess(getForkedChildEntryPath(COMPUTER_SIDECAR_ENTRY_FILENAME))
+    sidecar = new ComputerSidecarProcess(
+      getForkedChildEntryPath(COMPUTER_SIDECAR_ENTRY_FILENAME),
+      providerConfig
+    )
   }
   return sidecar
 }

@@ -3,6 +3,10 @@ import { currentComputerProvider, shutdownComputerProviders } from './computer-p
 import { RuntimeClientError } from './runtime-client-error'
 import { ComputerTreeBaselines } from './computer-snapshot-tree-diff'
 import type { ComputerProviderCapabilities } from '../../shared/computer/computer-use-runtime-types'
+import {
+  COMPUTER_PROVIDER_CONFIG_ENV,
+  parseComputerProviderConfigEnv
+} from '../../shared/computer/computer-provider-types'
 import { computerTypeTextTargetUnsupportedMessage } from '../../shared/computer/computer-use-type-text-target'
 
 type SidecarRequest = {
@@ -24,6 +28,7 @@ process.once('SIGINT', () => {
 process.once('beforeExit', shutdownProviders)
 
 const treeBaselines = new ComputerTreeBaselines()
+const providerConfig = parseComputerProviderConfigEnv(process.env[COMPUTER_PROVIDER_CONFIG_ENV])
 
 process.on('message', (message: unknown) => {
   void handleMessage(message)
@@ -44,7 +49,7 @@ async function handleMessage(message: unknown): Promise<void> {
 }
 
 async function dispatch(method: string, params: Record<string, unknown>): Promise<unknown> {
-  const provider = currentComputerProvider()
+  const provider = currentComputerProvider(providerConfig)
   if (!provider) {
     throw new RuntimeClientError(
       'unsupported_capability',

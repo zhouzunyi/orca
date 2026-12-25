@@ -7,7 +7,23 @@ import {
   callComputerSidecarSnapshot
 } from '../../../../computer/sidecar-transport/sidecar-client'
 import { assertTeamAllowsComputerUse } from '../../../../computer/computer-team-policy'
-import { defineMethod } from '../../core'
+import {
+  checkComputerProviderUpdate,
+  configureComputerProvider,
+  getComputerProviderStatus,
+  installComputerProvider,
+  probeComputerProvider
+} from '../../../../computer/computer-provider-service'
+import { isAgentRpcCaller } from '../../callers/rpc-caller-identity'
+import { isPersonCaller } from '../orchestration/access/worker-approval-access'
+import { defineMethod, InvalidArgumentError, type RpcContext } from '../../core'
+import {
+  ComputerProviderConfigureParams,
+  ComputerProviderInstallParams,
+  ComputerProviderProbeParams,
+  ComputerProviderStatusParams,
+  ComputerProviderUpdateCheckParams
+} from '../../../../../shared/rpc-contract/computer/computer-provider-params'
 import {
   Click,
   ComputerObserveTarget,
@@ -178,5 +194,66 @@ export const COMPUTER_METHODS = [
     handler: async (params) => {
       return await callComputerSidecarAction('setValue', params)
     }
+  }),
+  defineMethod({
+    name: 'computer.providerStatus',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: ComputerProviderStatusParams,
+    handler: async () => await getComputerProviderStatus()
+  }),
+  defineMethod({
+    name: 'computer.providerProbe',
+    permission: 'settings-write',
+    share: 'not-shared',
+    params: ComputerProviderProbeParams,
+    handler: async (params, context) => {
+      assertProviderAdminCaller(context)
+      return await probeComputerProvider(params.executablePath)
+    }
+  }),
+  defineMethod({
+    name: 'computer.providerConfigure',
+    permission: 'settings-write',
+    share: 'not-shared',
+    params: ComputerProviderConfigureParams,
+    handler: async (params, context) => {
+      assertProviderAdminCaller(context)
+      return await configureComputerProvider(params)
+    }
+  }),
+  defineMethod({
+    name: 'computer.providerInstall',
+    permission: 'settings-write',
+    share: 'not-shared',
+    params: ComputerProviderInstallParams,
+    handler: async (params, context) => {
+      assertProviderAdminCaller(context)
+      return await installComputerProvider(params.installDir)
+    }
+  }),
+  defineMethod({
+    name: 'computer.providerUpdateCheck',
+    permission: 'settings-write',
+    share: 'not-shared',
+    params: ComputerProviderUpdateCheckParams,
+    handler: async (_params, context) => {
+      assertProviderAdminCaller(context)
+      return await checkComputerProviderUpdate()
+    }
   })
 ]
+
+function assertProviderAdminCaller(context: RpcContext): void {
+  if (
+    context.plugin ||
+    isAgentRpcCaller(context.caller) ||
+    !isPersonCaller(context) ||
+    context.callerScope?.kind !== 'runtime-paired' ||
+    context.caller?.kind !== 'paired-device'
+  ) {
+    throw new InvalidArgumentError(
+      'Change DeskDive provider settings from Orca Settings on desktop.'
+    )
+  }
+}

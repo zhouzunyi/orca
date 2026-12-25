@@ -69,6 +69,41 @@ export function computerUseErrorRecoveryData(
         'Run `orca computer capabilities --json` and verify the local provider supports the requested operation.',
         'Update Orca or use a supported platform/provider path before retrying.'
       )
+    case 'provider_unavailable':
+      return recoverWith(
+        'Open Settings → Computer Use and check the active provider status.',
+        'Switch back to the default backend or fix the provider configuration before retrying.'
+      )
+    case 'provider_not_configured':
+      return recoverWith(
+        'Open Settings → Computer Use and install or configure the optional provider before retrying.',
+        'The default Computer Use backend remains available unless disabled by team policy.'
+      )
+    case 'provider_install_failed':
+      return recoverWith(
+        'Check the network connection and retry the official Release download from Settings → Computer Use.',
+        'Do not install an unverified archive manually when checksum verification failed.'
+      )
+    case 'provider_checksum_failed':
+      return recoverWith(
+        'Delete the downloaded archive and retry; the file did not match the official SHA256SUMS entry.',
+        'Report a persistent checksum mismatch to the owner instead of bypassing verification.'
+      )
+    case 'provider_version_unverified':
+      return recoverWith(
+        'Use the verified DeskDive v0.4.2 release or wait for compatibility evaluation of the newer version.',
+        'Detection of an update is a prompt only; never auto-enable an unverified version.'
+      )
+    case 'confirmation_required':
+      return recoverWith(
+        'Ask the user to confirm the pending DeskDive action in its local confirmation prompt, then inspect fresh state.',
+        'Do not retry with the confirmation bypassed or send the same action again before checking.'
+      )
+    case 'confirmation_denied':
+      return recoverWith(
+        'The user or DeskDive denied the action; do not retry unchanged.',
+        'Ask the user whether another target or action is acceptable.'
+      )
     case 'unsupported_capability':
       return recoverWith(
         'Run `orca computer capabilities --json` and choose a supported action.',

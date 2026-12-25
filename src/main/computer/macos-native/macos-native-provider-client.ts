@@ -27,11 +27,12 @@ import {
 } from './macos-native-provider-transport'
 import { validateComputerProviderActionParams } from '../action-contracts/computer-provider-action-validation'
 import { normalizeComputerActionResult } from '../action-contracts/computer-action-verification-normalization'
+import type { ComputerProvider } from '../computer-provider'
 import { RuntimeClientError } from '../runtime-client-error'
 
 const REQUEST_TIMEOUT_MS = 60_000
 
-export class MacOSNativeProviderClient {
+export class MacOSNativeProviderClient implements ComputerProvider {
   private socket: net.Socket | null = null
   private readonly providerProcess = new MacOSProviderProcessOwner()
   private socketStartPromise: Promise<net.Socket> | null = null

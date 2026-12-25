@@ -113,6 +113,16 @@ export function createDeveloperPermissionsApi(): NonNullable<
   }
 }
 
+export function createComputerProviderApi(): NonNullable<Partial<PreloadApi>['computerProvider']> {
+  return {
+    getStatus: () => callRuntimeResult('computer.providerStatus', {}, 60_000),
+    probe: (args) => callRuntimeResult('computer.providerProbe', args ?? {}, 60_000),
+    configure: (args) => callRuntimeResult('computer.providerConfigure', args, 60_000),
+    install: (args) => callRuntimeResult('computer.providerInstall', args ?? {}, 180_000),
+    checkUpdate: () => callRuntimeResult('computer.providerUpdateCheck', {}, 60_000)
+  }
+}
+
 export function createComputerUsePermissionsApi(): NonNullable<
   Partial<PreloadApi>['computerUsePermissions']
 > {

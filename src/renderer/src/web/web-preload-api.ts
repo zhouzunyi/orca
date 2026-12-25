@@ -27,6 +27,7 @@ import { createWebGithubCacheApi } from './preload-api/github/web-github-cache-a
 import { createGitHubApi } from './preload-api/github/web-github-api'
 import { createGitLabApi } from './preload-api/gitlab/web-gitlab-api'
 import {
+  createComputerProviderApi,
   createComputerUsePermissionsApi,
   createDeveloperPermissionsApi,
   createPreflightApi,
@@ -171,6 +172,7 @@ function createWebPreloadApi(): Omit<Partial<PreloadApi>, 'settings' | 'plugins'
     },
     developerPermissions: createDeveloperPermissionsApi(),
     computerUsePermissions: createComputerUsePermissionsApi(),
+    computerProvider: createComputerProviderApi(),
     updater: createUpdaterApi(),
     shell: createShellApi(),
     skills: createSkillsApi(),

@@ -83,6 +83,27 @@ describe('ComputerSidecarProcess runtime selection', () => {
     vi.clearAllMocks()
   })
 
+  it('passes the configured provider snapshot to the child process', async () => {
+    setPlatform('win32')
+    sidecar = new ComputerSidecarProcess(ENTRY_PATH, {
+      computerUseProvider: 'deskdive',
+      deskdiveExecutablePath: 'C:\\DeskDive\\deskdive.exe'
+    })
+
+    await sidecar.call('capabilities', {})
+
+    expect(spawnProcess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        env: expect.objectContaining({
+          ORCA_COMPUTER_PROVIDER_CONFIG: JSON.stringify({
+            computerUseProvider: 'deskdive',
+            deskdiveExecutablePath: 'C:\\DeskDive\\deskdive.exe'
+          })
+        })
+      })
+    )
+  })
+
   it('runs the bundled runtime on darwin and tells it where the helper app is', async () => {
     setPlatform('darwin')
     sidecar = new ComputerSidecarProcess(ENTRY_PATH)

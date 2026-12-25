@@ -1,3 +1,4 @@
+/* eslint-disable max-lines */
 import * as z from 'zod'
 import type { GlobalSettings } from './global-settings-types'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
@@ -13,6 +14,11 @@ import {
   ProviderAccountOrderUpdateSchema
 } from './provider-account-order-schema'
 import { PausedAccountsSchema } from './paused-accounts'
+import { DEFAULT_COMPUTER_PROVIDER_CONFIG } from '../computer/computer-provider-types'
+import {
+  ComputerProviderPreferenceSchema,
+  DeskDiveExecutablePathSchema
+} from '../computer/computer-provider-settings'
 import { DEFAULT_NATIVE_CHAT_IDLE_STOP_MINUTES } from '../native-chat/settings/native-chat-idle-stop'
 import { NESTED_WORKER_MAX_DEPTH_DEFAULT } from '../orchestration/workers/nested-worker-depth'
 import {
@@ -176,7 +182,9 @@ const HostOwnedSettingsSchema = z.object({
   // The host that runs a worker answers its permission prompts, so the value must live there.
   orchestrationCoordinatorApprovalsEnabled: z.boolean(),
   experimentalSlackQuestionCards: z.boolean(),
-  giteaApiBaseUrl: z.string().nullable()
+  giteaApiBaseUrl: z.string().nullable(),
+  computerUseProvider: ComputerProviderPreferenceSchema,
+  deskdiveExecutablePath: DeskDiveExecutablePathSchema
 } satisfies { [K in keyof GlobalSettings]?: z.ZodType<Exclude<GlobalSettings[K], undefined>> })
 
 export type HostOwnedSettings = z.output<typeof HostOwnedSettingsSchema>
@@ -219,7 +227,9 @@ const HOST_OWNED_SETTING_FALLBACKS: HostOwnedSettings = {
   orchestrationWorkerAutoReleaseEnabled: true,
   orchestrationCoordinatorApprovalsEnabled: false,
   experimentalSlackQuestionCards: false,
-  giteaApiBaseUrl: null
+  giteaApiBaseUrl: null,
+  computerUseProvider: DEFAULT_COMPUTER_PROVIDER_CONFIG.computerUseProvider,
+  deskdiveExecutablePath: DEFAULT_COMPUTER_PROVIDER_CONFIG.deskdiveExecutablePath
 }
 
 export const HOST_OWNED_SETTING_KEYS = HostOwnedSettingsSchema.keyof().options
@@ -246,7 +256,10 @@ export const PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS: readonly HostOwnedSettingKey
   'nestedWorkerMaxDepth',
   'orchestrationWorkerAutoReleaseEnabled',
   // Lets an agent allow a worker's permission prompt, so no agent, CLI, phone or browser may turn it on.
-  'orchestrationCoordinatorApprovalsEnabled'
+  'orchestrationCoordinatorApprovalsEnabled',
+  // Selecting a provider and a local executable path is a host-user desktop decision.
+  'computerUseProvider',
+  'deskdiveExecutablePath'
 ]
 
 // COMPAT(host-setting-writes): hosts older than `hostSettingWrites` accept exactly the keys they report from this set.
@@ -271,7 +284,9 @@ const HOST_SETTINGS_WRITABLE_WHEN_REPORTED: ReadonlySet<string> = new Set<HostOw
   'antigravityGoogleSignIn',
   'antigravityServerAutoUpdateEnabled',
   'providerAccountOrder',
-  'nativeChatAutoName'
+  'nativeChatAutoName',
+  'computerUseProvider',
+  'deskdiveExecutablePath'
 ])
 
 /** `host` for every setting declared above. Host settings still on their own transports (agent launch,

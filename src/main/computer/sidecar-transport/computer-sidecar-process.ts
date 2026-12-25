@@ -1,6 +1,11 @@
+/* eslint-disable max-lines */
 import type { ChildProcess } from 'node:child_process'
 import { access } from 'node:fs/promises'
 import { isBunAotExecutable } from '../../../shared/runtime/bun-compiled-executable'
+import {
+  DEFAULT_COMPUTER_PROVIDER_CONFIG,
+  type ComputerProviderConfig
+} from '../../../shared/computer/computer-provider-types'
 import { RuntimeClientError } from '../runtime-client-error'
 import { isComputerSidecarDiagnostic, logComputerDiagnostic } from './computer-sidecar-diagnostics'
 import {
@@ -66,7 +71,10 @@ export class ComputerSidecarProcess {
   private avoidDesktopBunRuntime = false
   private health: ComputerSidecarHealth | null = null
 
-  constructor(private readonly entryPath: string) {}
+  constructor(
+    private readonly entryPath: string,
+    private readonly providerConfig: ComputerProviderConfig = DEFAULT_COMPUTER_PROVIDER_CONFIG
+  ) {}
 
   call(method: ComputerSidecarMethod, params: unknown): Promise<unknown> {
     this.clearIdleTimer()
@@ -194,7 +202,7 @@ export class ComputerSidecarProcess {
       }
     }
 
-    const child = startComputerSidecarChild(this.entryPath, runtime)
+    const child = startComputerSidecarChild(this.entryPath, runtime, this.providerConfig)
 
     const onMessage = (message: unknown) => {
       if (this.child === child) {

@@ -23,6 +23,14 @@ const COMPUTER_USE_PERMISSION_CHANNELS = [
   'computerUsePermissions:reset'
 ] as const
 
+const COMPUTER_PROVIDER_CHANNELS = [
+  'computerProvider:getStatus',
+  'computerProvider:probe',
+  'computerProvider:configure',
+  'computerProvider:install',
+  'computerProvider:checkUpdate'
+] as const
+
 const OPENCODE_GO_CREDENTIALS_CHANNELS = [
   'opencodeGoCredentials:getStatus',
   'opencodeGoCredentials:saveApiKey',
@@ -75,6 +83,11 @@ export function registerLazyAccountAndDiagnosticIpcHandlers(rateLimits: RateLimi
   registerLazyIpcHandleGroup(COMPUTER_USE_PERMISSION_CHANNELS, async (ipc) => {
     const { registerComputerUsePermissionHandlers } = await import('../computer-use-permissions')
     registerComputerUsePermissionHandlers(ipc)
+  })
+
+  registerLazyIpcHandleGroup(COMPUTER_PROVIDER_CHANNELS, async (ipc) => {
+    const { registerComputerProviderHandlers } = await import('../computer-provider')
+    registerComputerProviderHandlers(ipc)
   })
 
   registerLazyIpcHandleGroup(OPENCODE_GO_CREDENTIALS_CHANNELS, async (ipc) => {

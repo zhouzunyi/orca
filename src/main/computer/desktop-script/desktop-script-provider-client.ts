@@ -43,13 +43,14 @@ import { DesktopScriptSnapshotStore } from './snapshots/desktop-script-snapshot-
 import { readSubtreeSnapshot } from './snapshots/desktop-script-subtree-snapshot'
 import { normalizeBridgeApp, renderSnapshot } from './snapshots/desktop-script-snapshot-rendering'
 import { normalizeComputerActionResult } from '../action-contracts/computer-action-verification-normalization'
+import type { ComputerProvider } from '../computer-provider'
 import { RuntimeClientError } from '../runtime-client-error'
 
 export function shouldUseDesktopScriptProvider(): boolean {
   return desktopScriptPlatform() !== null && resolveDesktopScriptProviderPath() !== null
 }
 
-export class DesktopScriptProviderClient {
+export class DesktopScriptProviderClient implements ComputerProvider {
   private readonly snapshotStore = new DesktopScriptSnapshotStore()
   readonly snapshots = this.snapshotStore.snapshots
   private providerCapabilities: ComputerProviderCapabilities | null = null

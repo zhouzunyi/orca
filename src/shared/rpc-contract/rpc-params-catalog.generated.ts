@@ -455,6 +455,13 @@ import {
   ComputerPermissionsStatusParams
 } from './computer/computer-params'
 import {
+  ComputerProviderConfigureParams,
+  ComputerProviderInstallParams,
+  ComputerProviderProbeParams,
+  ComputerProviderStatusParams,
+  ComputerProviderUpdateCheckParams
+} from './computer/computer-provider-params'
+import {
   Click,
   ComputerObserveTarget,
   ComputerPermissions,
@@ -1845,6 +1852,11 @@ export const RPC_PARAMS_BY_METHOD = {
   'computer.permissions': ComputerPermissions,
   'computer.permissionsStatus': ComputerPermissionsStatusParams,
   'computer.pressKey': PressKey,
+  'computer.providerConfigure': ComputerProviderConfigureParams,
+  'computer.providerInstall': ComputerProviderInstallParams,
+  'computer.providerProbe': ComputerProviderProbeParams,
+  'computer.providerStatus': ComputerProviderStatusParams,
+  'computer.providerUpdateCheck': ComputerProviderUpdateCheckParams,
   'computer.scroll': ScrollOfComputerSchemasParams,
   'computer.setValue': SetValue,
   'computer.typeText': TypeText,

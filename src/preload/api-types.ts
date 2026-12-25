@@ -51,6 +51,7 @@ import type {
   MacosTccPromptsApi,
   NotificationsApi
 } from './api/desktop-permissions/os-permission-api'
+import type { ComputerProviderApi } from './api/desktop-permissions/computer-provider-api'
 import type { PetApi } from './api/pets/pet-api'
 import type { AppIconApi } from './api/window-ui/app-icon-api'
 import type { BrowserPasswordsApi } from './api/browser/browser-passwords-api'
@@ -157,6 +158,7 @@ export type PreloadApi = {
   macosTccPrompts: MacosTccPromptsApi
   developerPermissions: DeveloperPermissionsApi
   computerUsePermissions: ComputerUsePermissionsApi
+  computerProvider: ComputerProviderApi
   shell: ShellApi
   botChanges: BotChangesApi
   googleSetup: GoogleSetupApi

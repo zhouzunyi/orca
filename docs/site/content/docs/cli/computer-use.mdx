@@ -136,6 +136,18 @@ On KDE Plasma, Orca asks KWin where the window is, takes a screenshot of the des
 
 GNOME doesn't tell apps where windows are, so it returns a screenshot error. On any Wayland desktop, when the window is minimized or on another workspace, matches more than one window, or has a different size than its accessibility bounds, `get-app-state` returns the accessibility tree with a screenshot error.
 
+## Optional DeskDive backend (Windows)
+
+On Windows, Settings → Computer Use offers an optional DeskDive provider, off by default. Orca can download the official Windows portable archive `deskdive-x86_64-pc-windows-msvc.zip` from the DeskDive GitHub Release, verify `SHA256SUMS` and SHA-256, extract it to a user-confirmed install directory, and register it. DeskDive is not bundled into the Orca installer.
+
+Only DeskDive v0.4.2 is verified for the first release. Other versions show as unverified and are not enabled automatically. **Check for updates** checks for a newer release and shows a prompt only; it never auto-upgrades or enables an unverified version.
+
+DeskDive is an unsigned third-party desktop app. The settings page shows this risk and only the host user can choose or confirm its path. Orca keeps its existing permissions, team policy, action validation and DeskDive's own confirmation gate. A pending or denied DeskDive confirmation is reported as `confirmation_required` or `confirmation_denied`; do not bypass it. Agent skill confirmation is allowed for acceptance, but the action remains verifiable and is never auto-approved.
+
+DeskDive observes the desktop as screenshots and acts on screen coordinates rather than accessibility elements. Its provider capabilities reflect only verified support; unsupported methods return `unsupported_capability`. Switching back to **Use default backend** stops new requests, drains or times out in-flight requests, calls `session_stop` and returns to the built-in provider on the next request. Failures never silently fall back.
+
+On non-Windows hosts or remote hosts without DeskDive, Settings shows the optional backend as unavailable and the default provider is unaffected.
+
 ## Use it from an agent
 
 The shipped `orca-computer-use` skill packages the same command surface with safety guidance. Install it into the agent's skill directory:

@@ -1,3 +1,12 @@
+import {
+  DEFAULT_COMPUTER_PROVIDER_CONFIG,
+  type ComputerProviderConfig
+} from '../../shared/computer/computer-provider-types'
+import {
+  ComputerProviderRegistry,
+  type ComputerProviderDescriptor
+} from './computer-provider-registry'
+import { DeskDiveProviderClient } from './deskdive/deskdive-provider-client'
 import { MacOSNativeProviderClient } from './macos-native/macos-native-provider-client'
 import { shouldUseMacOSNativeProvider } from './macos-native/macos-native-provider-availability'
 import {
@@ -5,61 +14,78 @@ import {
   shouldUseDesktopScriptProvider
 } from './desktop-script/desktop-script-provider-client'
 
-type ComputerProvider = MacOSNativeProviderClient | DesktopScriptProviderClient
-
 type ComputerProviderLifecycleDeps = {
   shouldUseMacOSNativeProvider: () => boolean
   createMacOSNativeProvider: () => MacOSNativeProviderClient
   shouldUseDesktopScriptProvider: () => boolean
   createDesktopScriptProvider: () => DesktopScriptProviderClient
+  createDeskDiveProvider: (executablePath: string) => DeskDiveProviderClient
 }
 
 const defaultDeps: ComputerProviderLifecycleDeps = {
   shouldUseMacOSNativeProvider,
   createMacOSNativeProvider: () => new MacOSNativeProviderClient(),
   shouldUseDesktopScriptProvider,
-  createDesktopScriptProvider: () => new DesktopScriptProviderClient()
+  createDesktopScriptProvider: () => new DesktopScriptProviderClient(),
+  createDeskDiveProvider: (executablePath) => new DeskDiveProviderClient(executablePath)
+}
+
+function createRegistry(deps: ComputerProviderLifecycleDeps): ComputerProviderRegistry {
+  const descriptors: ComputerProviderDescriptor[] = [
+    {
+      id: 'macos-native',
+      platforms: ['darwin'],
+      isAvailable: () => deps.shouldUseMacOSNativeProvider(),
+      create: () => deps.createMacOSNativeProvider()
+    },
+    {
+      id: 'desktop-script',
+      platforms: ['win32', 'linux'],
+      isAvailable: () => deps.shouldUseDesktopScriptProvider(),
+      create: () => deps.createDesktopScriptProvider()
+    },
+    {
+      id: 'deskdive',
+      platforms: ['win32'],
+      isAvailable: (config) => Boolean(config.deskdiveExecutablePath),
+      create: (config) =>
+        config.deskdiveExecutablePath
+          ? deps.createDeskDiveProvider(config.deskdiveExecutablePath)
+          : null
+    }
+  ]
+  return new ComputerProviderRegistry(descriptors)
 }
 
 export class ComputerProviderLifecycle {
-  private nativeMacOSProvider: MacOSNativeProviderClient | null = null
-  private desktopScriptProvider: DesktopScriptProviderClient | null = null
+  private readonly registry: ComputerProviderRegistry
 
-  constructor(private readonly deps: ComputerProviderLifecycleDeps = defaultDeps) {}
+  constructor(deps: ComputerProviderLifecycleDeps = defaultDeps) {
+    this.registry = createRegistry(deps)
+  }
 
-  current(platform: NodeJS.Platform = process.platform): ComputerProvider | null {
-    if (platform === 'darwin') {
-      if (this.nativeMacOSProvider) {
-        return this.nativeMacOSProvider
-      }
-      if (this.deps.shouldUseMacOSNativeProvider()) {
-        this.nativeMacOSProvider = this.deps.createMacOSNativeProvider()
-        return this.nativeMacOSProvider
-      }
-    }
+  current(
+    config: ComputerProviderConfig = DEFAULT_COMPUTER_PROVIDER_CONFIG,
+    platform: NodeJS.Platform = process.platform
+  ) {
+    return this.registry.resolve(config, platform)?.provider ?? null
+  }
 
-    if (this.desktopScriptProvider) {
-      return this.desktopScriptProvider
-    }
-    if (this.deps.shouldUseDesktopScriptProvider()) {
-      this.desktopScriptProvider = this.deps.createDesktopScriptProvider()
-      return this.desktopScriptProvider
-    }
-    return null
+  registryForTests(): ComputerProviderRegistry {
+    return this.registry
   }
 
   shutdown(): void {
-    this.nativeMacOSProvider?.shutdown()
-    this.nativeMacOSProvider = null
-    this.desktopScriptProvider?.shutdown()
-    this.desktopScriptProvider = null
+    this.registry.shutdown()
   }
 }
 
 const lifecycle = new ComputerProviderLifecycle()
 
-export function currentComputerProvider(): ComputerProvider | null {
-  return lifecycle.current()
+export function currentComputerProvider(
+  config: ComputerProviderConfig = DEFAULT_COMPUTER_PROVIDER_CONFIG
+) {
+  return lifecycle.current(config)
 }
 
 export function shutdownComputerProviders(): void {

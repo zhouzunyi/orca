@@ -7,17 +7,25 @@ import { isBunStandaloneRuntime } from '../../../shared/runtime/bun-compiled-exe
 import { desktopAppResourcesPathEnv } from '../../../shared/runtime/desktop-bun-aot-runtime'
 import { deleteEnvKeys, nodeModeEnv } from '../../../shared/runtime/install-sibling-require'
 import { buildOrcaInternalChildArgs } from '../../../shared/runtime/orcad-internal-child'
+import {
+  COMPUTER_PROVIDER_CONFIG_ENV,
+  DEFAULT_COMPUTER_PROVIDER_CONFIG,
+  serializeComputerProviderConfig,
+  type ComputerProviderConfig
+} from '../../../shared/computer/computer-provider-types'
 import { COMPUTER_SIDECAR_DEV_BUILD_ENV } from './computer-sidecar-dev-build-env'
 import { packagedProviderPathEnv } from './computer-sidecar-provider-path-env'
 import type { ComputerSidecarRuntime } from './computer-sidecar-runtime-exec'
 
 export function startComputerSidecarChild(
   entryPath: string,
-  runtime: ComputerSidecarRuntime | null
+  runtime: ComputerSidecarRuntime | null,
+  providerConfig: ComputerProviderConfig = DEFAULT_COMPUTER_PROVIDER_CONFIG
 ): ChildProcess {
   const baseEnv = {
     ...process.env,
     ORCA_COMPUTER_SIDECAR: '1',
+    [COMPUTER_PROVIDER_CONFIG_ENV]: serializeComputerProviderConfig(providerConfig),
     [COMPUTER_SIDECAR_DEV_BUILD_ENV]:
       hasAppEnvironment() && !getAppEnvironment().isPackaged() ? '1' : '0'
   }
