@@ -1,5 +1,5 @@
 # 规格：DeskDive 可选接入 + 可扩展后端
-来源：intent.md（owner（提出），提交 853e93165bf921ccda7ede68b14916565456cc15）。状态：待产品负责人审阅。
+来源：intent.md（owner（提出），提交 853e93165bf921ccda7ede68b14916565456cc15）。状态：已接受。
 应用的技能：AGENTS.md、docs/STYLEGUIDE.md、cross-platform-support.md。安全/权限/团队策略与 Computer Use 参考（computer-team-policy、rpc-method-permission、action-contracts、portable-settings、computer-use 文档/技能指南、现有 i18n）。无额外组织技能。
 
 ## 需求
