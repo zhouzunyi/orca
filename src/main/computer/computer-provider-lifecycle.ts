@@ -75,8 +75,8 @@ export class ComputerProviderLifecycle {
     return this.registry
   }
 
-  shutdown(): void {
-    this.registry.shutdown()
+  shutdown(): Promise<void> {
+    return this.registry.shutdown()
   }
 }
 
@@ -88,6 +88,6 @@ export function currentComputerProvider(
   return lifecycle.current(config)
 }
 
-export function shutdownComputerProviders(): void {
-  lifecycle.shutdown()
+export function shutdownComputerProviders(): Promise<void> {
+  return lifecycle.shutdown()
 }

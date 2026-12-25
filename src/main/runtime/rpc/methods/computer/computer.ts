@@ -14,9 +14,8 @@ import {
   installComputerProvider,
   probeComputerProvider
 } from '../../../../computer/computer-provider-service'
-import { isAgentRpcCaller } from '../../callers/rpc-caller-identity'
-import { isPersonCaller } from '../orchestration/access/worker-approval-access'
-import { defineMethod, InvalidArgumentError, type RpcContext } from '../../core'
+import { defineMethod } from '../../core'
+import { assertComputerProviderAdminCaller } from './computer-provider-admin'
 import {
   ComputerProviderConfigureParams,
   ComputerProviderInstallParams,
@@ -208,7 +207,7 @@ export const COMPUTER_METHODS = [
     share: 'not-shared',
     params: ComputerProviderProbeParams,
     handler: async (params, context) => {
-      assertProviderAdminCaller(context)
+      assertComputerProviderAdminCaller(context)
       return await probeComputerProvider(params.executablePath)
     }
   }),
@@ -218,7 +217,7 @@ export const COMPUTER_METHODS = [
     share: 'not-shared',
     params: ComputerProviderConfigureParams,
     handler: async (params, context) => {
-      assertProviderAdminCaller(context)
+      assertComputerProviderAdminCaller(context)
       return await configureComputerProvider(params)
     }
   }),
@@ -228,7 +227,7 @@ export const COMPUTER_METHODS = [
     share: 'not-shared',
     params: ComputerProviderInstallParams,
     handler: async (params, context) => {
-      assertProviderAdminCaller(context)
+      assertComputerProviderAdminCaller(context)
       return await installComputerProvider(params.installDir)
     }
   }),
@@ -238,22 +237,8 @@ export const COMPUTER_METHODS = [
     share: 'not-shared',
     params: ComputerProviderUpdateCheckParams,
     handler: async (_params, context) => {
-      assertProviderAdminCaller(context)
+      assertComputerProviderAdminCaller(context)
       return await checkComputerProviderUpdate()
     }
   })
 ]
-
-function assertProviderAdminCaller(context: RpcContext): void {
-  if (
-    context.plugin ||
-    isAgentRpcCaller(context.caller) ||
-    !isPersonCaller(context) ||
-    context.callerScope?.kind !== 'runtime-paired' ||
-    context.caller?.kind !== 'paired-device'
-  ) {
-    throw new InvalidArgumentError(
-      'Change DeskDive provider settings from Orca Settings on desktop.'
-    )
-  }
-}

@@ -19,10 +19,22 @@ import {
   type DeskDiveActionState
 } from './deskdive-mapping'
 import { DeskDiveMcpClient } from './deskdive-mcp-client'
-import type { DeskDiveToolResult } from './deskdive-mcp-types'
+import {
+  extractDeskDiveSessionState,
+  mapDeskDiveSessionStateError,
+  type DeskDiveToolResult
+} from './deskdive-mcp-types'
+
+const SESSION_STOP_TIMEOUT_MS = 3_000
+const SESSION_CHECK_TIMEOUT_MS = 5_000
+
+export type DeskDiveProviderMcpClient = Pick<
+  DeskDiveMcpClient,
+  'connect' | 'requireTools' | 'callTool' | 'close'
+>
 
 export class DeskDiveProviderClient implements ComputerProvider {
-  private readonly client: DeskDiveMcpClient
+  private readonly client: DeskDiveProviderMcpClient
   private readonly state: DeskDiveActionState = {
     envelope: null,
     observationId: null,
@@ -33,9 +45,13 @@ export class DeskDiveProviderClient implements ComputerProvider {
   private connected = false
   private providerVersion = DESKDIVE_SUPPORTED_VERSION
   private lastSnapshot: ComputerSnapshotResult | null = null
+  private shutdownPromise: Promise<void> | null = null
 
-  constructor(private readonly executablePath: string) {
-    this.client = new DeskDiveMcpClient(executablePath)
+  constructor(
+    private readonly executablePath: string,
+    client?: DeskDiveProviderMcpClient
+  ) {
+    this.client = client ?? new DeskDiveMcpClient(executablePath)
   }
 
   private async ensureConnected(): Promise<void> {
@@ -54,16 +70,38 @@ export class DeskDiveProviderClient implements ComputerProvider {
     if (this.connected) {
       return
     }
-    const info = await this.client.connect()
-    this.providerVersion = info.version || DESKDIVE_SUPPORTED_VERSION
-    if (!isVerifiedDeskDiveVersion(this.providerVersion)) {
-      await this.client.close()
-      throw new RuntimeClientError(
-        'provider_version_unverified',
-        `DeskDive ${this.providerVersion} is not verified; only v${DESKDIVE_SUPPORTED_VERSION} is supported.`
+    try {
+      const info = await this.client.connect()
+      this.providerVersion = info.version || DESKDIVE_SUPPORTED_VERSION
+      if (!isVerifiedDeskDiveVersion(this.providerVersion)) {
+        throw new RuntimeClientError(
+          'provider_version_unverified',
+          `DeskDive ${this.providerVersion} is not verified; only v${DESKDIVE_SUPPORTED_VERSION} is supported.`
+        )
+      }
+      await this.client.requireTools()
+      const statusResult = await this.client.callTool(
+        'session_status',
+        {},
+        { timeoutMs: SESSION_CHECK_TIMEOUT_MS }
       )
+      const statusBlocker = mapDeskDiveSessionStateError(extractDeskDiveSessionState(statusResult))
+      if (statusBlocker) {
+        throw statusBlocker
+      }
+      const resumeResult = await this.client.callTool(
+        'session_resume',
+        {},
+        { timeoutMs: SESSION_CHECK_TIMEOUT_MS }
+      )
+      const resumeBlocker = mapDeskDiveSessionStateError(extractDeskDiveSessionState(resumeResult))
+      if (resumeBlocker) {
+        throw resumeBlocker
+      }
+    } catch (error) {
+      await this.client.close().catch(() => {})
+      throw error
     }
-    await this.client.requireTools()
     this.connected = true
   }
 
@@ -149,17 +187,23 @@ export class DeskDiveProviderClient implements ComputerProvider {
     }
   }
 
-  shutdown(): void {
-    void (async () => {
-      if (this.connected) {
-        try {
-          await this.client.callTool('session_stop', {})
-        } catch {
-          // Best effort; always terminate the MCP process below.
-        }
-      }
-      await this.client.close()
-    })()
+  shutdown(): Promise<void> {
+    if (!this.shutdownPromise) {
+      this.shutdownPromise = this.shutdownOnce()
+    }
+    return this.shutdownPromise
+  }
+
+  private async shutdownOnce(): Promise<void> {
+    const wasConnected = this.connected
     this.connected = false
+    try {
+      if (wasConnected) {
+        await this.client.callTool('session_stop', {}, { timeoutMs: SESSION_STOP_TIMEOUT_MS })
+      }
+    } catch {
+      // Best effort; always terminate the MCP process tree below.
+    }
+    await this.client.close().catch(() => {})
   }
 }

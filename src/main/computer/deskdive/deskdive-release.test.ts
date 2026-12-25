@@ -1,7 +1,9 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { deflateRawSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
+import { resolveDeskDiveExecutableInput } from '../../../shared/computer/computer-provider-types'
 import {
   DESKDIVE_ASSET_NAME,
   buildUpdateCheckResult,
@@ -13,23 +15,27 @@ import {
   sha256Hex,
   verifySha256
 } from './deskdive-release'
-import { extractZipSafely, safeZipEntryPath } from './deskdive-installer'
+import { extractZipSafely, replaceInstallDirectory, safeZipEntryPath } from './deskdive-installer'
 
-function makeZip(entries: { name: string; data: Buffer }[]): Buffer {
+function makeZip(
+  entries: { name: string; data: Buffer; method?: number; uncompressedSize?: number }[]
+): Buffer {
   const locals: Buffer[] = []
   const centrals: Buffer[] = []
   let offset = 0
   for (const entry of entries) {
     const name = Buffer.from(entry.name, 'utf8')
-    const data = entry.data
+    const method = entry.method ?? 0
+    const data = method === 8 ? deflateRawSync(entry.data) : entry.data
+    const uncompressedSize = entry.uncompressedSize ?? entry.data.length
     const local = Buffer.alloc(30 + name.length)
     local.writeUInt32LE(0x04034b50, 0)
     local.writeUInt16LE(20, 4)
     local.writeUInt16LE(0, 6)
-    local.writeUInt16LE(0, 8)
+    local.writeUInt16LE(method, 8)
     local.writeUInt32LE(0, 14)
     local.writeUInt32LE(data.length, 18)
-    local.writeUInt32LE(data.length, 22)
+    local.writeUInt32LE(uncompressedSize, 22)
     local.writeUInt16LE(name.length, 26)
     local.writeUInt16LE(0, 28)
     name.copy(local, 30)
@@ -40,10 +46,10 @@ function makeZip(entries: { name: string; data: Buffer }[]): Buffer {
     central.writeUInt16LE(20, 4)
     central.writeUInt16LE(20, 6)
     central.writeUInt16LE(0, 8)
-    central.writeUInt16LE(0, 10)
+    central.writeUInt16LE(method, 10)
     central.writeUInt32LE(0, 16)
     central.writeUInt32LE(data.length, 20)
-    central.writeUInt32LE(data.length, 24)
+    central.writeUInt32LE(uncompressedSize, 24)
     central.writeUInt16LE(name.length, 28)
     central.writeUInt16LE(0, 30)
     central.writeUInt16LE(0, 32)
@@ -124,7 +130,7 @@ describe('DeskDive release verification', () => {
     ).toBe(false)
   })
 
-  it('extracts safe zip entries and rejects path traversal', async () => {
+  it('extracts safe zip entries and rejects path traversal and oversized inflate output', async () => {
     expect(() => safeZipEntryPath('/tmp/root', '../escape.txt')).toThrow(/unsafe path/)
     expect(() => safeZipEntryPath('/tmp/root', '/absolute.txt')).toThrow(/unsafe path/)
     expect(() => safeZipEntryPath('/tmp/root', 'C:/windows/evil.exe')).toThrow(/unsafe path/)
@@ -137,8 +143,50 @@ describe('DeskDive release verification', () => {
       const files = await extractZipSafely(zip, dir)
       expect(files).toHaveLength(1)
       expect(await readFile(join(dir, 'deskdive.exe'), 'utf8')).toBe('binary')
+      const compressed = makeZip([{ name: 'deskdive.exe', data: Buffer.from('binary'), method: 8 }])
+      await expect(extractZipSafely(compressed, dir)).resolves.toHaveLength(1)
       const badZip = makeZip([{ name: '../escape.txt', data: Buffer.from('bad') }])
       await expect(extractZipSafely(badZip, dir)).rejects.toThrow(/unsafe path/)
+      const bomb = makeZip([
+        {
+          name: 'deskdive.exe',
+          data: Buffer.alloc(64 * 1024, 0x61),
+          method: 8,
+          uncompressedSize: 16
+        }
+      ])
+      await expect(extractZipSafely(bomb, dir)).rejects.toThrow(
+        /too large|size mismatch|could not be decompressed/
+      )
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('resolves an install directory or executable input to the DeskDive executable', () => {
+    expect(resolveDeskDiveExecutableInput('C:\\DeskDive')).toBe('C:\\DeskDive\\deskdive.exe')
+    expect(resolveDeskDiveExecutableInput('C:\\DeskDive\\')).toBe('C:\\DeskDive\\deskdive.exe')
+    expect(resolveDeskDiveExecutableInput('C:\\DeskDive\\deskdive.exe')).toBe(
+      'C:\\DeskDive\\deskdive.exe'
+    )
+    expect(resolveDeskDiveExecutableInput('')).toBe('')
+  })
+
+  it('atomically replaces an existing install directory and cleans up staging', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'orca-deskdive-replace-'))
+    try {
+      const installDir = join(dir, 'deskdive')
+      const stagingDir = join(dir, 'deskdive.staging')
+      await mkdir(installDir)
+      await mkdir(stagingDir)
+      await writeFile(join(installDir, 'old.txt'), 'old')
+      await writeFile(join(stagingDir, 'deskdive.exe'), 'new')
+
+      await replaceInstallDirectory(stagingDir, installDir)
+
+      expect(await readFile(join(installDir, 'deskdive.exe'), 'utf8')).toBe('new')
+      await expect(readFile(join(installDir, 'old.txt'))).rejects.toThrow()
+      await expect(readFile(join(stagingDir, 'deskdive.exe'))).rejects.toThrow()
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

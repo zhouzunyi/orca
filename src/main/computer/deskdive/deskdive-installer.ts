@@ -1,6 +1,5 @@
-import { cp, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { inflateRaw } from 'node:zlib'
 import {
   DESKDIVE_EXECUTABLE_NAME,
@@ -15,11 +14,18 @@ import {
   verifySha256
 } from './deskdive-release'
 
-function inflateZipEntry(compressed: Buffer): Promise<Buffer> {
+function inflateZipEntry(compressed: Buffer, maxOutputLength: number): Promise<Buffer> {
   return new Promise((resolveInflate, rejectInflate) => {
-    inflateRaw(compressed, (error, result) => {
+    inflateRaw(compressed, { maxOutputLength }, (error, result) => {
       if (error) {
-        rejectInflate(error)
+        rejectInflate(
+          new RuntimeClientError(
+            'provider_install_failed',
+            error.message.includes('larger than')
+              ? 'DeskDive archive entry is too large'
+              : 'DeskDive archive entry could not be decompressed'
+          )
+        )
       } else {
         resolveInflate(result)
       }
@@ -161,7 +167,9 @@ export async function extractZipSafely(zipBuffer: Buffer, targetDir: string): Pr
     if (compressed.length !== entry.compressedSize) {
       throw new RuntimeClientError('provider_install_failed', 'DeskDive archive entry is truncated')
     }
-    const data = entry.method === 0 ? compressed : await inflateZipEntry(compressed)
+    const maxOutputLength = Math.max(1, Math.min(MAX_EXTRACTED_BYTES, entry.uncompressedSize))
+    const data =
+      entry.method === 0 ? compressed : await inflateZipEntry(compressed, maxOutputLength)
     if (data.length !== entry.uncompressedSize) {
       throw new RuntimeClientError(
         'provider_install_failed',
@@ -192,6 +200,29 @@ export function validateInstallDirectory(installDir: string): string {
   return resolve(installDir)
 }
 
+export async function replaceInstallDirectory(
+  stagingDir: string,
+  installDir: string
+): Promise<void> {
+  const backupDir = join(dirname(installDir), `.${basename(installDir)}-backup-${process.pid}`)
+  const existing = await stat(installDir).catch(() => null)
+  if (existing) {
+    await rm(backupDir, { recursive: true, force: true }).catch(() => {})
+    await rename(installDir, backupDir)
+  }
+  try {
+    await rename(stagingDir, installDir)
+  } catch (error) {
+    if (existing) {
+      await rename(backupDir, installDir).catch(() => {})
+    }
+    throw error
+  }
+  if (existing) {
+    await rm(backupDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 export async function installDeskDive(options: {
   installDir: string
   platform?: NodeJS.Platform
@@ -215,10 +246,12 @@ export async function installDeskDive(options: {
   ])
   const expected = parseSha256Sums(checksumBuffer.toString('utf8'), archive.name)
   verifySha256(archiveBuffer, expected)
-  const tempDir = await mkdtemp(join(tmpdir(), 'orca-deskdive-install-'))
+  await mkdir(dirname(installDir), { recursive: true })
+  const stagingDir = await mkdtemp(join(dirname(installDir), `.${basename(installDir)}-staging-`))
+  let renamed = false
   try {
-    await extractZipSafely(archiveBuffer, tempDir)
-    const executable = join(tempDir, DESKDIVE_EXECUTABLE_NAME)
+    await extractZipSafely(archiveBuffer, stagingDir)
+    const executable = join(stagingDir, DESKDIVE_EXECUTABLE_NAME)
     const info = await stat(executable).catch(() => null)
     if (!info?.isFile()) {
       throw new RuntimeClientError(
@@ -226,8 +259,8 @@ export async function installDeskDive(options: {
         'DeskDive archive did not contain deskdive.exe'
       )
     }
-    await mkdir(installDir, { recursive: true })
-    await cp(tempDir, installDir, { recursive: true, force: true })
+    await replaceInstallDirectory(stagingDir, installDir)
+    renamed = true
     const executablePath = join(installDir, DESKDIVE_EXECUTABLE_NAME)
     return {
       installed: true,
@@ -237,6 +270,8 @@ export async function installDeskDive(options: {
       message: `DeskDive v${DESKDIVE_SUPPORTED_VERSION} installed to ${installDir}.`
     }
   } finally {
-    await rm(tempDir, { recursive: true, force: true }).catch(() => {})
+    if (!renamed) {
+      await rm(stagingDir, { recursive: true, force: true }).catch(() => {})
+    }
   }
 }

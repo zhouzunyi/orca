@@ -6,7 +6,7 @@ import type {
   ComputerSnapshotResult
 } from '../../../shared/computer/computer-use-runtime-types'
 import { DESKDIVE_SUPPORTED_VERSION } from '../../../shared/computer/computer-provider-types'
-import type { DeskDiveToolResult } from './deskdive-mcp-types'
+import { getDeskDiveStructured, type DeskDiveToolResult } from './deskdive-mcp-types'
 
 export const DESKDIVE_CAPABILITIES = (
   version = DESKDIVE_SUPPORTED_VERSION
@@ -61,36 +61,6 @@ export type DeskDiveObservation = {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function parseJsonFromText(text: string | undefined): Record<string, unknown> | null {
-  if (!text?.trim()) {
-    return null
-  }
-  try {
-    const parsed: unknown = JSON.parse(text)
-    if (isRecord(parsed)) {
-      return parsed
-    }
-  } catch {
-    // Text is human-readable output, not JSON.
-  }
-  return null
-}
-
-export function getDeskDiveStructured(result: DeskDiveToolResult): Record<string, unknown> | null {
-  if (result.structuredContent && typeof result.structuredContent === 'object') {
-    return result.structuredContent
-  }
-  for (const item of result.content ?? []) {
-    if (item.type === 'text' && typeof item.text === 'string') {
-      const parsed = parseJsonFromText(item.text)
-      if (parsed) {
-        return parsed
-      }
-    }
-  }
-  return null
 }
 
 function findEnvelope(result: DeskDiveToolResult): Record<string, unknown> | null {

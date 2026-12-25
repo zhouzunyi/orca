@@ -1,3 +1,5 @@
+export const COMPUTER_SIDECAR_SHUTDOWN_METHOD = 'shutdown'
+
 export type ComputerSidecarMethod =
   | 'capabilities'
   | 'listApps'
@@ -28,19 +30,10 @@ export function computerSidecarMissingMessage(entryPath: string): string {
   return `Computer use isn't available on this host: its Orca install has no computer-use sidecar (${entryPath}). On an Orca server installed before computer use shipped with it, update or reprovision the server.`
 }
 
-export function scheduleDrainShutdown(
-  queueTail: Promise<void> | null,
-  shutdown: () => void,
-  timeoutMs: number
-): void {
-  if (!queueTail) {
-    shutdown()
-    return
+export function isComputerSidecarResponse(message: unknown): message is ComputerSidecarResponse {
+  if (!message || typeof message !== 'object') {
+    return false
   }
-  const timer = setTimeout(shutdown, timeoutMs)
-  timer.unref()
-  void queueTail.then(() => {
-    clearTimeout(timer)
-    shutdown()
-  })
+  const record = message as Record<string, unknown>
+  return typeof record.id === 'number' && typeof record.ok === 'boolean'
 }

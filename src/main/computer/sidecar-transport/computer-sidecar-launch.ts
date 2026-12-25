@@ -34,6 +34,7 @@ export function startComputerSidecarChild(
         program: runtime.execPath,
         args: buildOrcaInternalChildArgs('computer-sidecar'),
         cwd: dirname(runtime.execPath),
+        detached: process.platform !== 'win32',
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         env: (() => {
           // Bun has no process.resourcesPath, so the compiled sidecar cannot find the packaged desktop scripts itself.
@@ -56,6 +57,7 @@ export function startComputerSidecarChild(
         args: [],
         cwd: dirname(process.execPath),
         execArgv: isBunStandaloneRuntime() ? [] : ['--max-semi-space-size=4'],
+        detached: process.platform !== 'win32',
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         env: nodeModeEnv(baseEnv)
       })

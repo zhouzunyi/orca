@@ -139,6 +139,22 @@ export async function handleSettingsSet(
   if ('defaultWorktreeHostId' in args) {
     sanitizedArgs.defaultWorktreeHostId = normalizeDefaultWorktreeHostId(args.defaultWorktreeHostId)
   }
+  if (
+    sanitizedArgs.computerUseProvider !== undefined ||
+    sanitizedArgs.deskdiveExecutablePath !== undefined
+  ) {
+    const [{ validateComputerProviderSettingsChange }, { readComputerProviderConfig }] =
+      await Promise.all([
+        import('../../computer/computer-provider-settings-policy'),
+        import('../../../shared/computer/computer-provider-types')
+      ])
+    const validated = await validateComputerProviderSettingsChange(
+      readComputerProviderConfig(store.getSettings()),
+      sanitizedArgs
+    )
+    sanitizedArgs.computerUseProvider = validated.computerUseProvider
+    sanitizedArgs.deskdiveExecutablePath = validated.deskdiveExecutablePath
+  }
   if ('mobilePairingCustomAddress' in args) {
     sanitizedArgs.mobilePairingCustomAddress = normalizeMobilePairingCustomAddress(
       args.mobilePairingCustomAddress

@@ -126,6 +126,21 @@ describe('ComputerProviderRegistry', () => {
     ).toThrowError(RuntimeClientError)
   })
 
+  it('refuses an explicitly selected built-in provider that is unavailable instead of returning null', () => {
+    const registry = new ComputerProviderRegistry([
+      {
+        id: 'macos-native',
+        platforms: ['darwin'],
+        isAvailable: () => false,
+        create: () => providerStub()
+      },
+      { id: 'desktop-script', platforms: ['darwin'], create: () => providerStub() }
+    ])
+    expect(() =>
+      registry.resolve(config({ computerUseProvider: 'macos-native' }), 'darwin')
+    ).toThrowError(/unavailable/)
+  })
+
   it('keeps DeskDive out of the default auto order', () => {
     const desktop = providerStub()
     const registry = new ComputerProviderRegistry([

@@ -2,13 +2,14 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { dirname } from 'node:path'
 import { spawnProcess } from '@orca/process-host'
 import { RuntimeClientError } from '../runtime-client-error'
+import { closeChildGracefully, DEFAULT_CHILD_CLOSE_GRACE_MS } from '../child-process-shutdown'
 import {
   isDeskDiveContentItem,
   isDeskDiveTool,
-  isJsonRpcResponse,
-  isRecord,
   mapDeskDiveRpcError,
   mapDeskDiveToolError,
+  parseDeskDiveNotification,
+  type DeskDiveNotification,
   type DeskDiveTool,
   type DeskDiveToolResult
 } from './deskdive-mcp-types'
@@ -17,6 +18,7 @@ type Pending = {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
   timer: NodeJS.Timeout
+  onNotification?: (notification: DeskDiveNotification) => void
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 60_000
@@ -27,6 +29,10 @@ const REQUIRED_TOOLS = [
   'session_resume',
   'session_stop'
 ] as const
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
 export class DeskDiveMcpClient {
   private child: ChildProcessWithoutNullStreams | null = null
@@ -75,7 +81,12 @@ export class DeskDiveMcpClient {
         )
       )
     })
-    return await this.initialize()
+    try {
+      return await this.initialize()
+    } catch (error) {
+      await this.close().catch(() => {})
+      throw error
+    }
   }
 
   private async initialize(): Promise<{ name: string; version: string }> {
@@ -105,6 +116,7 @@ export class DeskDiveMcpClient {
     const names = new Set(tools.map((tool) => tool.name))
     const missing = REQUIRED_TOOLS.filter((name) => !names.has(name))
     if (missing.length > 0) {
+      await this.close()
       throw new RuntimeClientError(
         'provider_incompatible',
         `DeskDive MCP server is missing required tools: ${missing.join(', ')}`
@@ -113,10 +125,20 @@ export class DeskDiveMcpClient {
     return tools
   }
 
-  async callTool(name: string, args: Record<string, unknown>): Promise<DeskDiveToolResult> {
-    const result = await this.request('tools/call', { name, arguments: args })
+  async callTool(
+    name: string,
+    args: Record<string, unknown>,
+    options: { timeoutMs?: number } = {}
+  ): Promise<DeskDiveToolResult> {
+    const notifications: DeskDiveNotification[] = []
+    const result = await this.request(
+      'tools/call',
+      { name, arguments: args },
+      options.timeoutMs,
+      (notification) => notifications.push(notification)
+    )
     if (!isRecord(result)) {
-      return {}
+      return { notifications }
     }
     const toolResult: DeskDiveToolResult = {
       content: Array.isArray(result.content)
@@ -124,7 +146,8 @@ export class DeskDiveMcpClient {
         : undefined,
       structuredContent: isRecord(result.structuredContent) ? result.structuredContent : undefined,
       isError: result.isError === true,
-      envelope: isRecord(result.envelope) ? result.envelope : undefined
+      envelope: isRecord(result.envelope) ? result.envelope : undefined,
+      notifications
     }
     if (toolResult.isError) {
       throw mapDeskDiveToolError(toolResult)
@@ -144,33 +167,9 @@ export class DeskDiveMcpClient {
       pending.reject(new RuntimeClientError('provider_unavailable', 'DeskDive MCP client closed'))
       this.pending.delete(id)
     }
-    try {
-      child.stdin.end()
-    } catch {
-      // Ignore a stream that already closed.
-    }
-    await new Promise<void>((resolve) => {
-      let settled = false
-      const done = (): void => {
-        if (!settled) {
-          settled = true
-          resolve()
-        }
-      }
-      child.once('exit', done)
-      try {
-        child.kill()
-      } catch {
-        done()
-      }
-      setTimeout(() => {
-        try {
-          child.kill('SIGKILL')
-        } catch {
-          // Ignore process already gone.
-        }
-        done()
-      }, 500).unref()
+    await closeChildGracefully(child, {
+      graceMs: Math.min(this.requestTimeoutMs, DEFAULT_CHILD_CLOSE_GRACE_MS),
+      closeInput: () => child.stdin.end()
     })
   }
 
@@ -182,7 +181,12 @@ export class DeskDiveMcpClient {
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`)
   }
 
-  private request(method: string, params: unknown): Promise<unknown> {
+  private request(
+    method: string,
+    params: unknown,
+    timeoutMs = this.requestTimeoutMs,
+    onNotification?: (notification: DeskDiveNotification) => void
+  ): Promise<unknown> {
     const child = this.child
     if (!child || child.killed || !child.stdin.writable) {
       return Promise.reject(
@@ -194,8 +198,8 @@ export class DeskDiveMcpClient {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         reject(new RuntimeClientError('action_timeout', `DeskDive MCP ${method} timed out`))
-      }, this.requestTimeoutMs)
-      this.pending.set(id, { resolve, reject, timer })
+      }, timeoutMs)
+      this.pending.set(id, { resolve, reject, timer, onNotification })
       try {
         child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
       } catch (error) {
@@ -227,24 +231,31 @@ export class DeskDiveMcpClient {
       } catch {
         continue
       }
-      if (!isJsonRpcResponse(raw)) {
+      const notification = parseDeskDiveNotification(raw)
+      if (notification) {
+        for (const pending of this.pending.values()) {
+          pending.onNotification?.(notification)
+        }
         continue
       }
-      const messageId = raw.id
-      if (typeof messageId !== 'number') {
+      if (!isRecord(raw) || typeof raw.id !== 'number') {
         continue
       }
-      const message = raw
-      const pending = this.pending.get(messageId)
+      const pending = this.pending.get(raw.id)
       if (!pending) {
         continue
       }
       clearTimeout(pending.timer)
-      this.pending.delete(messageId)
-      if (message.error) {
-        pending.reject(mapDeskDiveRpcError(message.error))
+      this.pending.delete(raw.id)
+      if (isRecord(raw.error)) {
+        pending.reject(
+          mapDeskDiveRpcError({
+            code: typeof raw.error.code === 'number' ? raw.error.code : undefined,
+            message: typeof raw.error.message === 'string' ? raw.error.message : undefined
+          })
+        )
       } else {
-        pending.resolve(message.result)
+        pending.resolve(raw.result)
       }
     }
   }

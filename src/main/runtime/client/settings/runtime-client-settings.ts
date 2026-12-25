@@ -2,15 +2,10 @@ import { publishedLegacyChatPermissionMode } from '../../../../shared/agent-laun
 import { ORCA_CLOUD_TEAM_POLICY_FLAGS } from '../../../../shared/orca-profiles/orca-cloud-team-policy'
 import { SharingUnavailableOnHostError } from '../../../../shared/remote-runtime/host-status/sharing-unavailable-on-host'
 import { isTeamFeatureBlocked } from '../../../orca-profiles/cloud-auth/active-team-capabilities'
-import { applyPRBotAuthorOverride } from '../../../../shared/source-control/review-comments/pr-bot-author-overrides'
 import { TASK_PROVIDERS } from '../../../../shared/work-items/task-providers'
-import {
-  applyTerminalQuickCommandMutation,
-  type TerminalQuickCommandMutation
-} from '../../../../shared/terminal/quick-commands/terminal-quick-commands'
+import type { TerminalQuickCommandMutation } from '../../../../shared/terminal/quick-commands/terminal-quick-commands'
 import { haveSameDisabledTuiAgents } from '../../../../shared/agent-launch/catalog/tui-agent-selection'
 import { normalizeSourceControlGroupOrder } from '../../../../shared/source-control/listing/source-control-group-order'
-import { applyNativeChatSessionOptionSettingsMutation } from '../../../../shared/native-chat/input/session-options/native-chat-session-option-defaults'
 import type { NativeChatSessionOptionSettingsMutation } from '../../../../shared/native-chat/input/native-chat-session-options'
 import { getHostDisplayLabelOverrides } from '../../../../shared/execution-host/host-setting-overrides'
 import { getSettingsFocusedExecutionHostId } from '../../../../shared/execution-host/execution-host'
@@ -45,6 +40,13 @@ import { projectSourceControlLaunchRecipes } from './runtime-client-source-contr
 import * as hookReconcile from './runtime-client-settings-hook-reconcile'
 import { projectHostOwnedSettings } from '../../../../shared/settings/host-owned-settings'
 import { trackAutomaticAccountSwitchingSettingUpdate } from '../../../telemetry/automatic-account-switch-limit-telemetry'
+import {
+  normalizeProviderSettingsUpdate,
+  readTerminalQuickCommands,
+  writeNativeChatSessionOptions,
+  writePRBotAuthorOverride,
+  writeTerminalQuickCommands
+} from './runtime-client-settings-direct-writes'
 
 /** Which Orca cloud services this host registered; hosts that predate them register none. */
 export type RuntimeSharingServicePresence = {
@@ -162,6 +164,9 @@ export class RuntimeClientSettingsController {
     if (!this.store?.getSettings || !this.store.updateSettings) {
       throw new Error('runtime_unavailable')
     }
+    const providerUpdate = await normalizeProviderSettingsUpdate(this.store, updates)
+    const normalizedUpdates = providerUpdate.updates
+    const syncProviderConfig = providerUpdate.syncProviderConfig
     if (
       updates.agentSkillSharingEnabled !== undefined &&
       this.sharingServices?.skills() === false
@@ -177,27 +182,42 @@ export class RuntimeClientSettingsController {
       }
     }
     const heldProof = hookReconcile.pendingBirthProof()
-    const pending = hookReconcile.loadAgentHookEdit(this.store, updates, heldProof)
+    const pending = hookReconcile.loadAgentHookEdit(this.store, normalizedUpdates, heldProof)
     const hooks = pending ? await pending : null
     let beforeSettings = this.store.getSettings()
-    const patch = buildRuntimeClientSettingsPatch(beforeSettings, updates, process.platform)
+    const patch = buildRuntimeClientSettingsPatch(
+      beforeSettings,
+      normalizedUpdates,
+      process.platform
+    )
     if (hooks) {
       const saved = await hooks.saveAgentHookEdit(this.store, patch)
       beforeSettings = saved.before
-      if (!hookReconcile.isModeOnlyHookEdit(updates)) {
+      if (!hookReconcile.isModeOnlyHookEdit(normalizedUpdates)) {
         await saved.hookResult
       }
     } else {
       this.store.updateSettings(patch, { notifyListeners: true })
     }
+    syncProviderConfig?.()
     const settings = this.store.getSettings()
-    trackAutomaticAccountSwitchingSettingUpdate(beforeSettings, settings, updates)
-    await hookReconcile.reconcileAgentView(beforeSettings, settings, updates, this.store, heldProof)
+    trackAutomaticAccountSwitchingSettingUpdate(beforeSettings, settings, normalizedUpdates)
+    await hookReconcile.reconcileAgentView(
+      beforeSettings,
+      settings,
+      normalizedUpdates,
+      this.store,
+      heldProof
+    )
     // Nesting or workspaceDir changes move the worktree roots the base-directory watcher follows.
-    if (runtimeClientSettingsUpdateMovesWorktreeRoots(updates)) {
+    if (runtimeClientSettingsUpdateMovesWorktreeRoots(normalizedUpdates)) {
       this.notifyReposChanged?.()
     }
-    const reconcile = hookReconcile.settingsUpdateHookReconcile(beforeSettings, settings, updates)
+    const reconcile = hookReconcile.settingsUpdateHookReconcile(
+      beforeSettings,
+      settings,
+      normalizedUpdates
+    )
     if (reconcile) {
       await this.reconcileManagedAgentHooks({ hermesOnly: reconcile === 'hermes', heldProof })
     }
@@ -205,10 +225,7 @@ export class RuntimeClientSettingsController {
   }
 
   getTerminalQuickCommands(): TerminalQuickCommand[] {
-    if (!this.store?.getSettings) {
-      throw new Error('runtime_unavailable')
-    }
-    return this.store.getSettings().terminalQuickCommands ?? []
+    return readTerminalQuickCommands(this.store)
   }
 
   getAgentLaunch(): AgentLaunchSettings {
@@ -267,38 +284,15 @@ export class RuntimeClientSettingsController {
   }
 
   updateTerminalQuickCommands(mutation: TerminalQuickCommandMutation): TerminalQuickCommand[] {
-    if (!this.store?.getSettings || !this.store.updateSettings) {
-      throw new Error('runtime_unavailable')
-    }
-    const current = this.getTerminalQuickCommands()
-    const next = applyTerminalQuickCommandMutation(current, mutation)
-    this.store.updateSettings({ terminalQuickCommands: next }, { notifyListeners: true })
-    return this.getTerminalQuickCommands()
+    return writeTerminalQuickCommands(this.store, mutation)
   }
 
   updatePRBotAuthorOverride(args: { author: string; isBot: boolean }): RuntimeClientSettings {
-    if (!this.store?.getSettings || !this.store.updateSettings) {
-      throw new Error('runtime_unavailable')
-    }
-    const current = this.store.getSettings().prBotAuthorOverrides
-    this.store.updateSettings(
-      { prBotAuthorOverrides: applyPRBotAuthorOverride(current, args.author, args.isBot) },
-      { notifyListeners: true }
-    )
-    return this.get()
+    return writePRBotAuthorOverride(this.store, args, () => this.get())
   }
 
   updateNativeChatSessionOptions(mutation: NativeChatSessionOptionSettingsMutation): void {
-    if (!this.store?.getSettings || !this.store.updateSettings) {
-      throw new Error('runtime_unavailable')
-    }
-    const next = applyNativeChatSessionOptionSettingsMutation(
-      this.store.getSettings().nativeChatSessionOptions,
-      mutation
-    )
-    if (next) {
-      this.store.updateSettings({ nativeChatSessionOptions: next }, { notifyListeners: true })
-    }
+    writeNativeChatSessionOptions(this.store, mutation)
   }
 
   /** `hermesOnly` leaves other agents alone; a full reconcile queued after it covers Hermes too. */

@@ -30,6 +30,7 @@ export { computerSidecarMissingMessage }
 
 let sidecar: ComputerSidecarProcess | null = null
 let providerConfig: ComputerProviderConfig = DEFAULT_COMPUTER_PROVIDER_CONFIG
+let providerTransition: Promise<void> | null = null
 
 export function setComputerProviderConfig(config: ComputerProviderConfig): void {
   const previous = serializeComputerProviderConfig(providerConfig)
@@ -40,39 +41,65 @@ export function setComputerProviderConfig(config: ComputerProviderConfig): void 
   }
   const previousSidecar = sidecar
   sidecar = null
-  previousSidecar?.drainAndShutdown()
+  if (!previousSidecar) {
+    return
+  }
+  const drained = previousSidecar.drainAndShutdown()
+  const prior = providerTransition ?? Promise.resolve()
+  let transition: Promise<void>
+  transition = prior
+    .then(
+      () => drained,
+      () => drained
+    )
+    .catch(() => {})
+    .finally(() => {
+      if (providerTransition === transition) {
+        providerTransition = null
+      }
+    })
+  providerTransition = transition
 }
 
 export function resetComputerSidecar(): void {
-  sidecar?.shutdown()
+  void sidecar?.shutdown()
   sidecar = null
 }
 
 export async function callComputerSidecarListApps(): Promise<ComputerListAppsResult> {
-  return (await getComputerSidecar().call('listApps', {})) as ComputerListAppsResult
+  const current = await getComputerSidecar()
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the sidecar returns the provider result unchanged.
+  return (await current.call('listApps', {})) as ComputerListAppsResult
 }
 
 export async function callComputerSidecarCapabilities(): Promise<ComputerProviderCapabilities> {
-  return (await getComputerSidecar().call('capabilities', {})) as ComputerProviderCapabilities
+  const current = await getComputerSidecar()
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the sidecar returns the provider result unchanged.
+  return (await current.call('capabilities', {})) as ComputerProviderCapabilities
 }
 
 export async function callComputerSidecarLaunchApp(
   params: unknown
 ): Promise<ComputerLaunchAppResult> {
+  const current = await getComputerSidecar()
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the sidecar returns the provider's launchApp result unchanged, like its sibling calls.
-  return (await getComputerSidecar().call('launchApp', params)) as ComputerLaunchAppResult
+  return (await current.call('launchApp', params)) as ComputerLaunchAppResult
 }
 
 export async function callComputerSidecarListWindows(
   params: unknown
 ): Promise<ComputerListWindowsResult> {
-  return (await getComputerSidecar().call('listWindows', params)) as ComputerListWindowsResult
+  const current = await getComputerSidecar()
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the sidecar returns the provider result unchanged.
+  return (await current.call('listWindows', params)) as ComputerListWindowsResult
 }
 
 export async function callComputerSidecarSnapshot(
   params: unknown
 ): Promise<ComputerSnapshotResult> {
-  return (await getComputerSidecar().call('getAppState', params)) as ComputerSnapshotResult
+  const current = await getComputerSidecar()
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the sidecar returns the provider result unchanged.
+  return (await current.call('getAppState', params)) as ComputerSnapshotResult
 }
 
 export async function callComputerSidecarAction(
@@ -86,15 +113,18 @@ export async function callComputerSidecarAction(
   if (validation) {
     await validation
   }
-  return rejectContradictedComputerAction(
-    normalizeComputerActionResult(
-      (await getComputerSidecar().call(method, params)) as ComputerActionResult
-    )
-  )
+  const current = await getComputerSidecar()
+  const result = await current.call(method, params)
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the sidecar returns the provider action result unchanged.
+  const normalized = normalizeComputerActionResult(result as ComputerActionResult)
+  return rejectContradictedComputerAction(normalized)
 }
 
-function getComputerSidecar(): ComputerSidecarProcess {
+async function getComputerSidecar(): Promise<ComputerSidecarProcess> {
   assertTeamAllowsComputerUse()
+  while (providerTransition) {
+    await providerTransition
+  }
   if (!sidecar) {
     sidecar = new ComputerSidecarProcess(
       getForkedChildEntryPath(COMPUTER_SIDECAR_ENTRY_FILENAME),

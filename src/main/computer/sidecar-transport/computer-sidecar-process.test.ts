@@ -2,14 +2,16 @@ import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { forkProcess, spawnProcess, runtime } = vi.hoisted(() => ({
+const { forkProcess, spawnProcess, forceTerminateProcessTree, runtime } = vi.hoisted(() => ({
   forkProcess: vi.fn(),
   spawnProcess: vi.fn(),
+  forceTerminateProcessTree: vi.fn(async () => true),
   runtime: { path: '', isPackaged: true }
 }))
 
 vi.mock('@orca/process-host', () => ({ spawnProcess }))
 vi.mock('@orca/process-host/fork-process', () => ({ forkProcess }))
+vi.mock('@orca/process-host/process-tree-termination', () => ({ forceTerminateProcessTree }))
 vi.mock('node:fs/promises', () => ({ access: vi.fn(async () => undefined) }))
 vi.mock('../../../shared/runtime/desktop-bun-aot-runtime', () => ({
   desktopAppResourcesPathEnv: () => ({}),
@@ -40,12 +42,45 @@ const PEER_REFUSED = {
 }
 const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')
 
-function answeringChild(error?: { code: string; message: string }): EventEmitter {
-  const child = Object.assign(new EventEmitter(), {
+type TestChild = EventEmitter & {
+  killed: boolean
+  exitCode: number | null
+  signalCode: NodeJS.Signals | null
+  kill: ReturnType<typeof vi.fn>
+  send: (
+    request: { id: number; method?: string },
+    callback: (error: Error | null) => void
+  ) => boolean
+}
+
+function answeringChild(
+  error?: { code: string; message: string },
+  options: { ignoreShutdown?: boolean; onRequest?: (method: string) => void } = {}
+): TestChild {
+  const initial: {
+    killed: boolean
+    exitCode: number | null
+    signalCode: NodeJS.Signals | null
+    kill: ReturnType<typeof vi.fn>
+    send: (
+      request: { id: number; method?: string },
+      callback: (error: Error | null) => void
+    ) => boolean
+  } = {
     killed: false,
+    exitCode: null,
+    signalCode: null,
     kill: vi.fn(),
-    send: (request: { id: number }, callback: (error: Error | null) => void) => {
+    send: (request, callback) => {
       callback(null)
+      if (request.method === 'shutdown' && !options.ignoreShutdown) {
+        queueMicrotask(() => {
+          child.exitCode = 0
+          child.emit('exit', 0, null)
+        })
+        return true
+      }
+      options.onRequest?.(request.method ?? '')
       queueMicrotask(() =>
         child.emit(
           'message',
@@ -54,7 +89,8 @@ function answeringChild(error?: { code: string; message: string }): EventEmitter
       )
       return true
     }
-  })
+  }
+  const child = Object.assign(new EventEmitter(), initial)
   return child
 }
 
@@ -73,8 +109,8 @@ describe('ComputerSidecarProcess runtime selection', () => {
     spawnProcess.mockImplementation(() => answeringChild())
   })
 
-  afterEach(() => {
-    sidecar?.shutdown()
+  afterEach(async () => {
+    await sidecar?.shutdown()
     sidecar = null
     if (originalPlatform) {
       Object.defineProperty(process, 'platform', originalPlatform)
@@ -161,5 +197,55 @@ describe('ComputerSidecarProcess runtime selection', () => {
 
     expect(forkProcess).not.toHaveBeenCalled()
     expect(spawnProcess).toHaveBeenCalledWith(expect.objectContaining({ program: BUNDLED_RUNTIME }))
+  })
+
+  it('drains an in-flight request before asking the sidecar to shut down', async () => {
+    setPlatform('win32')
+    const order: string[] = []
+    const pending: { release?: () => void; sent?: () => void } = {}
+    const sent = new Promise<void>((resolve) => {
+      pending.sent = resolve
+    })
+    const child = answeringChild(undefined, { onRequest: (method) => order.push(method) })
+    child.send = (request, callback) => {
+      callback(null)
+      if (request.method === 'shutdown') {
+        order.push('shutdown')
+        queueMicrotask(() => {
+          child.exitCode = 0
+          child.emit('exit', 0, null)
+        })
+        return true
+      }
+      pending.release = () => child.emit('message', { id: request.id, ok: true, result: null })
+      pending.sent?.()
+      return true
+    }
+    spawnProcess.mockImplementation(() => child)
+    sidecar = new ComputerSidecarProcess(ENTRY_PATH)
+
+    const inFlight = sidecar.call('capabilities', {})
+    const drained = sidecar.drainAndShutdown()
+    await sent
+    expect(order).toEqual([])
+    if (!pending.release) {
+      throw new Error('sidecar request was not sent')
+    }
+    pending.release()
+    await inFlight
+    await drained
+    expect(order).toEqual(['shutdown'])
+  })
+
+  it('force terminates the sidecar process tree when graceful shutdown times out', async () => {
+    setPlatform('win32')
+    const child = answeringChild(undefined, { ignoreShutdown: true })
+    spawnProcess.mockImplementation(() => child)
+    sidecar = new ComputerSidecarProcess(ENTRY_PATH)
+    await sidecar.call('capabilities', {})
+
+    await sidecar.shutdown(10)
+
+    expect(forceTerminateProcessTree).toHaveBeenCalledWith(child)
   })
 })

@@ -8,6 +8,7 @@ import {
   parseComputerProviderConfigEnv
 } from '../../shared/computer/computer-provider-types'
 import { computerTypeTextTargetUnsupportedMessage } from '../../shared/computer/computer-use-type-text-target'
+import { COMPUTER_SIDECAR_SHUTDOWN_METHOD } from './sidecar-transport/computer-sidecar-process-types'
 
 type SidecarRequest = {
   id: number
@@ -15,17 +16,16 @@ type SidecarRequest = {
   params?: Record<string, unknown>
 }
 
+const SHUTDOWN_TIMEOUT_MS = 4_500
+let shutdownPromise: Promise<void> | null = null
+
 // Handle IPC disconnect too: Windows SIGTERM does not run JavaScript signal handlers.
-process.once('disconnect', shutdownProviders)
-process.once('SIGTERM', () => {
-  shutdownProviders()
-  process.exit(0)
+process.once('disconnect', () => exitAfterShutdown(0))
+process.once('SIGTERM', () => exitAfterShutdown(0))
+process.once('SIGINT', () => exitAfterShutdown(130))
+process.once('beforeExit', () => {
+  void shutdownProviders()
 })
-process.once('SIGINT', () => {
-  shutdownProviders()
-  process.exit(130)
-})
-process.once('beforeExit', shutdownProviders)
 
 const treeBaselines = new ComputerTreeBaselines()
 const providerConfig = parseComputerProviderConfigEnv(process.env[COMPUTER_PROVIDER_CONFIG_ENV])
@@ -38,6 +38,11 @@ async function handleMessage(message: unknown): Promise<void> {
   if (!isRequest(message)) {
     return
   }
+  if (message.method === COMPUTER_SIDECAR_SHUTDOWN_METHOD) {
+    await shutdownProviders()
+    sendAndExit({ id: message.id, ok: true, result: null }, 0)
+    return
+  }
 
   try {
     const result = await dispatch(message.method, message.params ?? {})
@@ -46,6 +51,23 @@ async function handleMessage(message: unknown): Promise<void> {
     const mapped = errorToResponse(error)
     process.send?.({ id: message.id, ok: false, error: mapped })
   }
+}
+
+function sendAndExit(message: unknown, code: number): void {
+  const send = process.send?.bind(process)
+  if (!send) {
+    process.exit(code)
+    return
+  }
+  try {
+    send(message, () => process.exit(code))
+  } catch {
+    process.exit(code)
+  }
+}
+
+function exitAfterShutdown(code: number): void {
+  void shutdownProviders().finally(() => process.exit(code))
 }
 
 async function dispatch(method: string, params: Record<string, unknown>): Promise<unknown> {
@@ -150,6 +172,15 @@ function errorToResponse(error: unknown): { code: string; message: string } {
   }
 }
 
-function shutdownProviders(): void {
-  shutdownComputerProviders()
+function shutdownProviders(): Promise<void> {
+  if (!shutdownPromise) {
+    shutdownPromise = Promise.race([
+      shutdownComputerProviders().catch(() => {}),
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, SHUTDOWN_TIMEOUT_MS)
+        timer.unref?.()
+      })
+    ])
+  }
+  return shutdownPromise
 }

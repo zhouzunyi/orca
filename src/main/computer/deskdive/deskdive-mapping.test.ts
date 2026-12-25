@@ -8,7 +8,11 @@ import {
   extractDeskDiveObservation,
   type DeskDiveActionState
 } from './deskdive-mapping'
-import { mapDeskDiveToolError } from './deskdive-mcp-types'
+import {
+  extractDeskDiveSessionState,
+  mapDeskDiveSessionStateError,
+  mapDeskDiveToolError
+} from './deskdive-mcp-types'
 
 const state = (): DeskDiveActionState => ({
   envelope: {
@@ -106,6 +110,69 @@ describe('DeskDive capability matrix and mapping', () => {
     expect(
       mapDeskDiveToolError({
         isError: true,
+        content: [{ type: 'text', text: 'Confirmation expired. The action was cancelled.' }]
+      }).code
+    ).toBe('confirmation_denied')
+    expect(
+      mapDeskDiveToolError({
+        isError: true,
+        content: [{ type: 'text', text: 'Review rejected (user)' }]
+      }).code
+    ).toBe('confirmation_denied')
+    expect(
+      mapDeskDiveToolError({
+        isError: true,
+        content: [{ type: 'text', text: 'Awaiting confirmation on the desktop' }]
+      }).code
+    ).toBe('confirmation_required')
+    expect(
+      mapDeskDiveToolError({
+        isError: true,
+        structuredContent: {
+          status: 'awaiting_confirmation',
+          review_id: 'review-1',
+          message: 'Waiting for local review'
+        }
+      }).code
+    ).toBe('confirmation_required')
+    expect(
+      mapDeskDiveToolError({
+        isError: true,
+        structuredContent: {
+          status: 'review_rejected',
+          review_id: 'review-1',
+          message: 'Review was rejected'
+        }
+      }).code
+    ).toBe('confirmation_denied')
+    expect(
+      mapDeskDiveToolError({
+        isError: true,
+        structuredContent: { confirmation_required: true },
+        content: [],
+        notifications: [
+          {
+            method: 'notifications/message',
+            params: { event: 'confirmation_pending', review_id: 'review-2' }
+          }
+        ]
+      }).code
+    ).toBe('confirmation_required')
+    expect(
+      mapDeskDiveToolError({
+        isError: true,
+        structuredContent: { code: 'action_timeout' }
+      }).code
+    ).toBe('action_timeout')
+    expect(
+      mapDeskDiveToolError({
+        isError: true,
+        structuredContent: { state: 'protected_paused' }
+      }).code
+    ).toBe('permission_denied')
+    expect(
+      mapDeskDiveToolError({
+        isError: true,
         content: [{ type: 'text', text: 'unsupported action' }]
       }).code
     ).toBe('unsupported_capability')
@@ -118,5 +185,40 @@ describe('DeskDive capability matrix and mapping', () => {
     )
     expect(action.action?.verification).toEqual({ state: 'unverified', reason: 'synthetic_input' })
     expect(action.action?.delivery).toBe('foreground')
+  })
+
+  it('parses session_status/session_resume results and maps paused, review and terminated states', () => {
+    const ready = extractDeskDiveSessionState({
+      structuredContent: {
+        execution_epoch: 1,
+        generation_id: 1,
+        next_seq: 1,
+        observation_id: null,
+        review_id: null,
+        scene_revision: 0,
+        session_id: 'session-1',
+        state: 'ready'
+      }
+    })
+    expect(ready).toEqual({
+      sessionId: 'session-1',
+      state: 'ready',
+      generationId: 1,
+      executionEpoch: 1,
+      observationId: null,
+      reviewId: null,
+      nextSeq: 1,
+      sceneRevision: 0
+    })
+    expect(mapDeskDiveSessionStateError(ready)).toBeNull()
+    expect(mapDeskDiveSessionStateError({ ...ready, state: 'review_active' })?.code).toBe(
+      'confirmation_required'
+    )
+    expect(mapDeskDiveSessionStateError({ ...ready, state: 'protected_paused' })?.code).toBe(
+      'permission_denied'
+    )
+    expect(mapDeskDiveSessionStateError({ ...ready, state: 'terminated' })?.code).toBe(
+      'provider_unavailable'
+    )
   })
 })

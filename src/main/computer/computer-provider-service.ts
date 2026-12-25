@@ -12,6 +12,7 @@ import {
   type ComputerProviderUpdateCheckResult
 } from '../../shared/computer/computer-provider-types'
 import { assertTeamAllowsComputerUse } from './computer-team-policy'
+import { validateComputerProviderSettingsChange } from './computer-provider-settings-policy'
 import { RuntimeClientError } from './runtime-client-error'
 import { installDeskDive } from './deskdive/deskdive-installer'
 import { probeDeskDiveExecutable } from './deskdive/deskdive-probe'
@@ -120,28 +121,7 @@ export async function configureComputerProvider(patch: {
       'Computer provider settings store is unavailable'
     )
   }
-  const current = currentComputerProviderConfig()
-  const next: ComputerProviderConfig = {
-    computerUseProvider: patch.computerUseProvider ?? current.computerUseProvider,
-    deskdiveExecutablePath: patch.deskdiveExecutablePath ?? current.deskdiveExecutablePath
-  }
-  if (patch.deskdiveExecutablePath !== undefined || next.computerUseProvider === 'deskdive') {
-    if (next.deskdiveExecutablePath) {
-      const probe = await probeDeskDiveExecutable(next.deskdiveExecutablePath)
-      if (!probe.ok) {
-        const code =
-          probe.version && !probe.verifiedVersion
-            ? 'provider_version_unverified'
-            : 'provider_unavailable'
-        throw new RuntimeClientError(code, probe.message ?? 'DeskDive probe failed.')
-      }
-    } else if (next.computerUseProvider === 'deskdive') {
-      throw new RuntimeClientError(
-        'provider_not_configured',
-        'Install DeskDive before enabling the optional provider.'
-      )
-    }
-  }
+  const next = await validateComputerProviderSettingsChange(currentComputerProviderConfig(), patch)
   await storeAdapter.updateSettings({
     computerUseProvider: next.computerUseProvider,
     deskdiveExecutablePath: next.deskdiveExecutablePath

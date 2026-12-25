@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type * as DeskDiveProbe from '../../../../computer/deskdive/deskdive-probe'
 import { ORCHESTRATION_PERSON_APPROVALS_CLIENT_CAPABILITY } from '../../../../../shared/orchestration/orchestration-runtime-capabilities'
 import { CLI_AGENT_CALLER_CLIENT_CAPABILITY } from '../../../../../shared/remote-runtime/cli-agent-caller-capability'
 import { PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS } from '../../../../../shared/settings/host-owned-settings'
@@ -26,6 +27,21 @@ vi.mock('electron', () => ({
 vi.mock('../../../../claude/agent-view/agent-view-service', () => ({
   getClaudeAgentViewService: () => ({ reconcile: async () => {} })
 }))
+
+vi.mock('../../../../computer/deskdive/deskdive-probe', async (importOriginal) => {
+  const actual = await importOriginal<typeof DeskDiveProbe>()
+  return {
+    ...actual,
+    probeDeskDiveExecutable: vi.fn(async (executablePath: string) => ({
+      executablePath,
+      version: '0.4.2',
+      verifiedVersion: true,
+      ok: true,
+      checks: [],
+      message: 'DeskDive v0.4.2 is ready.'
+    }))
+  }
+})
 
 let directory: string
 
@@ -55,7 +71,7 @@ const after = {
   nestedWorkerMaxDepth: 9,
   orchestrationWorkerAutoReleaseEnabled: false,
   orchestrationCoordinatorApprovalsEnabled: true,
-  computerUseProvider: 'deskdive',
+  computerUseProvider: 'desktop-script',
   deskdiveExecutablePath: 'C:\\DeskDive\\deskdive.exe'
 }
 const paired = { kind: 'runtime-paired', grants: [] } as const

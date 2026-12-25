@@ -62,6 +62,12 @@ export class ComputerProviderRegistry {
           `Provider ${preference} is not available on ${platform}`
         )
       }
+      if (descriptor.isAvailable && !descriptor.isAvailable(config, platform)) {
+        throw new RuntimeClientError(
+          'provider_unavailable',
+          `Provider ${preference} is unavailable on ${platform}`
+        )
+      }
       const provider = this.getOrCreate(descriptor, config)
       if (!provider) {
         return null
@@ -88,11 +94,10 @@ export class ComputerProviderRegistry {
     return this.providers.get(id) ?? null
   }
 
-  shutdown(): void {
-    for (const provider of this.providers.values()) {
-      provider.shutdown()
-    }
+  async shutdown(): Promise<void> {
+    const providers = [...this.providers.values()]
     this.providers.clear()
+    await Promise.allSettled(providers.map((provider) => Promise.resolve(provider.shutdown())))
   }
 
   private getOrCreate(

@@ -132,6 +132,18 @@ export function parseComputerProviderConfigEnv(raw: string | undefined): Compute
   }
 }
 
+export function resolveDeskDiveExecutableInput(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) {
+    return ''
+  }
+  if (/\.[A-Za-z0-9]+$/.test(trimmed)) {
+    return trimmed
+  }
+  const separator = trimmed.includes('/') && !trimmed.includes('\\') ? '/' : '\\'
+  return `${trimmed.replace(/[\\/]+$/, '')}${separator}${DESKDIVE_EXECUTABLE_NAME}`
+}
+
 export function serializeComputerProviderConfig(config: ComputerProviderConfig): string {
   return JSON.stringify({
     computerUseProvider: normalizeComputerProviderPreference(config.computerUseProvider),

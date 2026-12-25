@@ -28,5 +28,5 @@ export type ComputerProvider = {
     method: ComputerActionMethod,
     params: Record<string, unknown>
   ): Promise<ComputerActionResult>
-  shutdown(): void
+  shutdown(): void | Promise<void>
 }

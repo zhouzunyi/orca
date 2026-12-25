@@ -100,10 +100,22 @@ export async function admitRuntimeClientRelay(
 }
 
 const SettingsFields = lazyZodSchema(() => z.record(z.string(), z.unknown()))
+const BROWSER_REFUSED_PROVIDER_METHODS: ReadonlySet<string> = new Set([
+  'computer.providerProbe',
+  'computer.providerConfigure',
+  'computer.providerInstall',
+  'computer.providerUpdateCheck'
+])
 
 // Every local gate that reads `browser`: settings.update of a key only a desktop app may change.
 function isBrowserOnlyRefusal(scope: RpcCallerScope, method: string, params: unknown): boolean {
-  if (scope.kind !== 'runtime-paired' || !scope.browser || method !== 'settings.update') {
+  if (scope.kind !== 'runtime-paired' || !scope.browser) {
+    return false
+  }
+  if (BROWSER_REFUSED_PROVIDER_METHODS.has(method)) {
+    return true
+  }
+  if (method !== 'settings.update') {
     return false
   }
   const fields = SettingsFields.safeParse(params).data

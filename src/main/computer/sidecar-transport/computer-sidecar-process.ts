@@ -6,6 +6,7 @@ import {
   type ComputerProviderConfig
 } from '../../../shared/computer/computer-provider-types'
 import { RuntimeClientError } from '../runtime-client-error'
+import { forceKillChildTree } from '../child-process-shutdown'
 import { isComputerSidecarDiagnostic, logComputerDiagnostic } from './computer-sidecar-diagnostics'
 import {
   isUnauthorizedPeerError,
@@ -16,11 +17,11 @@ import { startComputerSidecarChild } from './computer-sidecar-launch'
 import { resolveComputerSidecarRuntime } from './computer-sidecar-runtime-exec'
 import {
   computerSidecarMissingMessage,
-  scheduleDrainShutdown,
+  isComputerSidecarResponse,
   type ComputerSidecarMethod,
-  type ComputerSidecarRequest,
-  type ComputerSidecarResponse
+  type ComputerSidecarRequest
 } from './computer-sidecar-process-types'
+import { drainQueueThenShutdown, shutdownComputerSidecarChild } from './computer-sidecar-shutdown'
 
 export {
   computerSidecarMissingMessage,
@@ -99,7 +100,9 @@ export class ComputerSidecarProcess {
       this.cleanupActiveChildListeners()
       this.child = null
       this.retireUnprovenBunRuntime('peer_refused')
-      refused?.kill('SIGTERM')
+      if (refused) {
+        void forceKillChildTree(refused)
+      }
       return await this.send(method, params)
     }
   }
@@ -150,13 +153,16 @@ export class ComputerSidecarProcess {
     })
   }
 
-  drainAndShutdown(timeoutMs = 5_000): void {
-    scheduleDrainShutdown(this.queueTail, () => this.shutdown(), timeoutMs)
+  drainAndShutdown(timeoutMs = 5_000): Promise<void> {
+    return drainQueueThenShutdown(this.queueTail, () => this.shutdown(timeoutMs), timeoutMs)
   }
 
-  shutdown(): void {
+  shutdown(timeoutMs = 5_000): Promise<void> {
     this.clearIdleTimer()
     const child = this.child
+    if (!child) {
+      return Promise.resolve()
+    }
     this.child = null
     this.queueGeneration++
     this.cleanupActiveChildListeners()
@@ -165,7 +171,7 @@ export class ComputerSidecarProcess {
       pending.reject(new RuntimeClientError('accessibility_error', 'computer sidecar shut down'))
       this.pending.delete(id)
     }
-    child?.kill('SIGTERM')
+    return shutdownComputerSidecarChild(child, { nextId: this.nextId++, graceMs: timeoutMs })
   }
 
   private async ensureStarted(): Promise<ChildProcess> {
@@ -219,7 +225,7 @@ export class ComputerSidecarProcess {
       logComputerDiagnostic(message.message)
       return
     }
-    if (!isSidecarResponse(message)) {
+    if (!isComputerSidecarResponse(message)) {
       return
     }
     const pending = this.pending.get(message.id)
@@ -282,7 +288,7 @@ export class ComputerSidecarProcess {
     this.child = null
     this.retireUnprovenBunRuntime(child.pid === undefined ? 'spawn_error' : 'ipc_error')
     this.queueGeneration++
-    child.kill('SIGTERM')
+    void forceKillChildTree(child)
     for (const [id, pending] of this.pending) {
       clearTimeout(pending.timer)
       pending.reject(error)
@@ -312,17 +318,9 @@ export class ComputerSidecarProcess {
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null
       if (this.child && this.pending.size === 0 && this.queueTail === null) {
-        this.shutdown()
+        void this.shutdown()
       }
     }, IDLE_SHUTDOWN_MS)
     this.idleTimer.unref()
   }
-}
-
-function isSidecarResponse(message: unknown): message is ComputerSidecarResponse {
-  if (!message || typeof message !== 'object') {
-    return false
-  }
-  const record = message as Record<string, unknown>
-  return typeof record.id === 'number' && typeof record.ok === 'boolean'
 }

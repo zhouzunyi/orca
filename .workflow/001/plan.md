@@ -62,7 +62,12 @@
 - **`src/main/computer/deskdive/deskdive-mapping.test.ts`（新增）：** 验证工具结果与错误码映射、能力位降级、Confirm 等待或拒绝不自动批准以及不伪造元素树或索引。
 - **`src/main/computer/sidecar-transport/computer-sidecar-process.test.ts`：** 补充配置快照传递、配置变化重建、在途结束后回收与关闭清理的侧车测试。
 - **`config/build-plugins/main-chunk-budget-guard.ts`、`config/electron-builder.config.cjs`、`config/scripts/orcad-distribution/server-bundle/orcad-entry-build.mjs`、`src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts` 与 `orcad-standalone-artifacts.ts`：** 核对 adapter 代码进入现有 sidecar 打包、`computer-sidecar` 1 MiB 包体预算与 Orca 安装包或远程清单不新增 DeskDive 二进制或脚本。
+- **独立复核后返修范围说明：** 在不改变 intent/spec 范围的前提下，按复核 FAIL 补齐：provider 管理 RPC 与 relay 的调用者拒绝测试；MCP/sidecar/provider 可等待优雅关闭、`session_stop`、超时进程树兜底与 drain/孤儿清理测试；`settings.update`/本地 IPC 的 provider 校验与 sidecar 同步；结构化 Confirm/通知映射、真实 `session_status`/`session_resume` 调用与能力矩阵文档；文档/技能指南补齐全部新错误码、SmartScreen/企业策略与故障排查；以及切换期间新请求等待旧 sidecar drain、显式内置 provider 的 `isAvailable` 守卫、`requireTools` 失败关闭客户端、zip `maxOutputLength`/原子安装、UI 目录或 exe 路径解析、非英文 locale 翻译、`en-runtime-required.json` 的 `upNext` 恢复与相应高价值测试。原计划中的「仅按实测能力启用」与「不自动批准 Confirm」保持不变，不新增独立 MCP 工具或技能。
 - **`.oxfmtrc.json`：** 将 `.workflow/**` 加入格式器忽略项，保留工作流文档自定义展示体与行尾两空格硬换行（格式器会改写这些规则）。
+- **`.workflow/001/deskdive-capability-matrix.md`（新增，独立复核后返修）：** 记录 2026-12-26 对 DeskDive v0.4.2 的只读实测：6 工具 schema、会话状态/恢复/停止结果、Confirm 行为边界、能力矩阵与验收限制。
+- **`src/main/runtime/rpc/methods/computer/computer-provider-admin.ts`（新增，独立复核后返修）：** 抽出 provider 管理 RPC 调用者策略，仅允许本机桌面与通过 person 校验的非浏览器配对桌面，拒绝 browser/mobile/agent/plugin/bot-share/无身份远程调用；relay admission 同步拦截浏览器对 provider 管理方法的转发。
+- **`src/main/computer/computer-provider-settings-policy.ts`（新增，独立复核后返修）：** 统一校验 provider 设置的团队策略、schema、路径探测与版本要求，供 `configureComputerProvider`、RPC `settings.update` 与本地 `settings:set` 共用，写入后同步 sidecar 配置。
+- **`src/main/computer/child-process-shutdown.ts` 与 `src/main/computer/sidecar-transport/computer-sidecar-shutdown.ts`（新增，独立复核后返修）：** 提供可等待的子进程退出等待、超时强制终止进程树与 sidecar IPC 优雅关闭请求，覆盖 DeskDive MCP、sidecar 与 provider 切换/退出路径。
 - **不修改 `AGENTS.md`、`.workflow/001/intent.md` 或无关功能模块。**
 
 ## 工作顺序

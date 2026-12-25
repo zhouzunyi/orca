@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import type {
-  ComputerProviderStatus,
-  ComputerProviderUpdateCheckResult
+import {
+  resolveDeskDiveExecutableInput,
+  type ComputerProviderStatus,
+  type ComputerProviderUpdateCheckResult
 } from '../../../../../shared/computer/computer-provider-types'
 import { Button } from '../../ui/button'
 import { Input } from '../../ui/input'
@@ -81,7 +82,7 @@ export function ComputerUseProviderSection(): React.JSX.Element {
 
   const deskdive = status.deskdive
   const enabled = status.preference === 'deskdive'
-  const pathForAction = installDir.trim() || deskdive.executablePath
+  const pathForAction = resolveDeskDiveExecutableInput(installDir.trim() || deskdive.executablePath)
 
   return (
     <SettingsGroup
@@ -166,10 +167,13 @@ export function ComputerUseProviderSection(): React.JSX.Element {
               onChange={(event) => setInstallDir(event.target.value)}
               placeholder={t(
                 'settings.computerUseProvider.pathPlaceholder',
-                'Install directory (default: Local AppData\\Orca\\deskdive)'
+                'Install directory or path to deskdive.exe (default: Local AppData\\Orca\\deskdive)'
               )}
               className="w-64"
-              aria-label={t('settings.computerUseProvider.pathLabel', 'DeskDive install directory')}
+              aria-label={t(
+                'settings.computerUseProvider.pathLabel',
+                'DeskDive install directory or executable path'
+              )}
             />
             <Button
               size="sm"

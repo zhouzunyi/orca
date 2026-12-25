@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type * as DeskDiveProbe from '../../../computer/deskdive/deskdive-probe'
 import { ORCHESTRATION_PERSON_APPROVALS_CLIENT_CAPABILITY } from '../../../../shared/orchestration/orchestration-runtime-capabilities'
 import { PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS } from '../../../../shared/settings/host-owned-settings'
 import { ArtifactCloudService } from '../../../artifacts/artifact-cloud-service'
@@ -31,6 +32,21 @@ vi.mock('../../../claude/agent-view/agent-view-service', () => ({
   getClaudeAgentViewService: () => ({ reconcile: async () => {} })
 }))
 
+vi.mock('../../../computer/deskdive/deskdive-probe', async (importOriginal) => {
+  const actual = await importOriginal<typeof DeskDiveProbe>()
+  return {
+    ...actual,
+    probeDeskDiveExecutable: vi.fn(async (executablePath: string) => ({
+      executablePath,
+      version: '0.4.2',
+      verifiedVersion: true,
+      ok: true,
+      checks: [],
+      message: 'DeskDive v0.4.2 is ready.'
+    }))
+  }
+})
+
 let directory: string
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'orca-relayed-browser-settings-'))
@@ -49,7 +65,7 @@ const written = {
   nestedWorkerMaxDepth: 9,
   orchestrationWorkerAutoReleaseEnabled: false,
   orchestrationCoordinatorApprovalsEnabled: true,
-  computerUseProvider: 'deskdive',
+  computerUseProvider: 'desktop-script',
   deskdiveExecutablePath: 'C:\\DeskDive\\deskdive.exe'
 }
 
@@ -127,4 +143,36 @@ it('refuses to relay a browser’s desktop-only settings from the Windows deskto
   }
   // Other settings still relay for a browser.
   await expect(admit(true, { theme: 'dark' })).resolves.toMatchObject({ kind: 'relay' })
+})
+
+it('refuses to relay provider management calls from a browser while desktop manages the host', async () => {
+  const methods = [
+    'computer.providerProbe',
+    'computer.providerConfigure',
+    'computer.providerInstall',
+    'computer.providerUpdateCheck'
+  ]
+  const admit = (browser: boolean, method: string) =>
+    admitRuntimeClientRelay({
+      request: { method, executionHost: 'runtime:wsl', params: {} },
+      device: { scope: 'runtime' },
+      callerScope: { kind: 'runtime-paired', grants: [], ...(browser ? { browser: true } : {}) },
+      encrypted: true,
+      isOwnWslHost: async () => true,
+      methodPolicy: async () => ({ permission: 'settings-write', share: 'not-shared' })
+    })
+  for (const method of methods) {
+    await expect(admit(true, method), method).resolves.toMatchObject({
+      kind: 'refused',
+      code: 'forbidden'
+    })
+    await expect(admit(false, method), method).resolves.toEqual({
+      kind: 'relay',
+      environmentId: 'wsl'
+    })
+  }
+  await expect(admit(true, 'computer.providerStatus')).resolves.toEqual({
+    kind: 'relay',
+    environmentId: 'wsl'
+  })
 })
