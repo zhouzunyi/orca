@@ -50,7 +50,7 @@ describe('ComputerProviderRegistry', () => {
         isAvailable: () => true,
         create: () => native
       }
-    ] as ComputerProviderDescriptor[])
+    ] satisfies ComputerProviderDescriptor[])
     expect(registry.resolve(config(), 'darwin')).toEqual({ id: 'macos-native', provider: native })
     expect(registry.resolve(config(), 'win32')).toEqual({ id: 'desktop-script', provider: desktop })
     expect(registry.resolve(config(), 'linux')).toEqual({ id: 'desktop-script', provider: desktop })

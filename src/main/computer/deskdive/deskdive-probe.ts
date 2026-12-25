@@ -102,16 +102,24 @@ export async function probeDeskDiveExecutable(
   let doctorDetail = 'doctor --json did not run'
   if (doctorResult?.code === 0) {
     try {
-      const parsed = JSON.parse(doctorResult.stdout) as {
-        status?: string
-        checks?: { ok?: boolean; status?: string; name?: string }[]
+      const parsed: unknown = JSON.parse(doctorResult.stdout)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const status =
+          'status' in parsed && typeof parsed.status === 'string' ? parsed.status : undefined
+        const checks =
+          'checks' in parsed && Array.isArray(parsed.checks)
+            ? parsed.checks.filter(
+                (check): check is { ok?: boolean; status?: string } =>
+                  typeof check === 'object' && check !== null
+              )
+            : []
+        doctorOk =
+          status === 'ok' ||
+          (checks.length > 0 && checks.every((check) => check.ok === true || check.status === 'ok'))
+        doctorDetail = doctorOk ? 'status: ok' : `status: ${status ?? 'unknown'}`
+      } else {
+        doctorDetail = 'doctor --json output was not a JSON object'
       }
-      doctorOk =
-        parsed.status === 'ok' ||
-        (Array.isArray(parsed.checks) &&
-          parsed.checks.length > 0 &&
-          parsed.checks.every((check) => check.ok === true || check.status === 'ok'))
-      doctorDetail = doctorOk ? 'status: ok' : `status: ${parsed.status ?? 'unknown'}`
     } catch {
       doctorDetail = 'doctor --json output was not valid JSON'
     }

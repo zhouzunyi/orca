@@ -16,14 +16,11 @@ import { RuntimeClientError } from './runtime-client-error'
 import { installDeskDive } from './deskdive/deskdive-installer'
 import { probeDeskDiveExecutable } from './deskdive/deskdive-probe'
 import { buildUpdateCheckResult, checkDeskDiveUpdate } from './deskdive/deskdive-release'
-import {
-  callComputerSidecarCapabilities,
-  setComputerProviderConfig
-} from './sidecar-transport/sidecar-client'
+import { setComputerProviderConfig } from './sidecar-transport/sidecar-client'
 
 export type ComputerProviderStoreAdapter = {
   getSettings(): Partial<ComputerProviderGlobalSettings>
-  updateSettings(patch: Partial<ComputerProviderGlobalSettings>): Promise<unknown> | unknown
+  updateSettings(patch: Partial<ComputerProviderGlobalSettings>): Promise<unknown> | void
 }
 
 let storeAdapter: ComputerProviderStoreAdapter | null = null
@@ -79,19 +76,10 @@ export async function getComputerProviderStatus(): Promise<ComputerProviderStatu
   if (supported && config.deskdiveExecutablePath) {
     probe = await probeDeskDiveExecutable(config.deskdiveExecutablePath, { platform })
   }
-  const activeProvider = activeProviderFor(config, platform, Boolean(probe?.ok))
-  let capabilities: ComputerProviderStatus['capabilities'] = null
-  if (activeProvider) {
-    try {
-      capabilities = await callComputerSidecarCapabilities()
-    } catch {
-      capabilities = null
-    }
-  }
   return {
     platform,
     preference: config.computerUseProvider,
-    activeProvider,
+    activeProvider: activeProviderFor(config, platform, Boolean(probe?.ok)),
     deskdive: {
       supported,
       executablePath: config.deskdiveExecutablePath,
@@ -103,8 +91,7 @@ export async function getComputerProviderStatus(): Promise<ComputerProviderStatu
       message: supported
         ? (probe?.message ?? (config.deskdiveExecutablePath ? null : 'DeskDive is not installed.'))
         : 'DeskDive optional provider is only supported on Windows.'
-    },
-    capabilities
+    }
   }
 }
 

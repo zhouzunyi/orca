@@ -18,7 +18,8 @@ import {
   extractDeskDiveObservation,
   type DeskDiveActionState
 } from './deskdive-mapping'
-import { DeskDiveMcpClient, type DeskDiveToolResult } from './deskdive-mcp-client'
+import { DeskDiveMcpClient } from './deskdive-mcp-client'
+import type { DeskDiveToolResult } from './deskdive-mcp-types'
 
 export class DeskDiveProviderClient implements ComputerProvider {
   private readonly client: DeskDiveMcpClient

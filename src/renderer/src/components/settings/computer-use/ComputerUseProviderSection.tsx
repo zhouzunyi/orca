@@ -30,9 +30,8 @@ export function ComputerUseProviderSection(): React.JSX.Element {
         readIpcErrorDetail(cause) ??
           t('settings.computerUseProvider.loadFailed', 'Could not load Computer Use backend status')
       )
-    } finally {
-      setLoading(false)
     }
+    setLoading(false)
   }, [t])
 
   useEffect(() => {
@@ -50,10 +49,9 @@ export function ComputerUseProviderSection(): React.JSX.Element {
         readIpcErrorDetail(cause) ??
           t('settings.computerUseProvider.actionFailed', 'Computer Use backend action failed')
       )
-    } finally {
-      setBusy(false)
-      await load()
     }
+    setBusy(false)
+    await load()
   }
 
   if (loading && !status) {
@@ -155,7 +153,10 @@ export function ComputerUseProviderSection(): React.JSX.Element {
         label={t('settings.computerUseProvider.installTitle', 'DeskDive installation')}
         description={
           deskdive.installed
-            ? `${deskdive.executablePath} · v${deskdive.version ?? '?'}`
+            ? t('settings.computerUseProvider.installedVersion', '{{path}} · v{{version}}', {
+                path: deskdive.executablePath,
+                version: deskdive.version ?? '?'
+              })
             : (deskdive.message ?? t('settings.computerUseProvider.notInstalled', 'Not installed'))
         }
         control={

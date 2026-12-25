@@ -1,4 +1,3 @@
-/* eslint-disable max-lines */
 import type { ChildProcess } from 'node:child_process'
 import { access } from 'node:fs/promises'
 import { isBunAotExecutable } from '../../../shared/runtime/bun-compiled-executable'
@@ -15,32 +14,17 @@ import {
 } from './computer-sidecar-health'
 import { startComputerSidecarChild } from './computer-sidecar-launch'
 import { resolveComputerSidecarRuntime } from './computer-sidecar-runtime-exec'
+import {
+  computerSidecarMissingMessage,
+  type ComputerSidecarMethod,
+  type ComputerSidecarRequest,
+  type ComputerSidecarResponse
+} from './computer-sidecar-process-types'
 
-export type ComputerSidecarMethod =
-  | 'capabilities'
-  | 'listApps'
-  | 'launchApp'
-  | 'listWindows'
-  | 'getAppState'
-  | 'click'
-  | 'performSecondaryAction'
-  | 'scroll'
-  | 'drag'
-  | 'typeText'
-  | 'pressKey'
-  | 'hotkey'
-  | 'pasteText'
-  | 'setValue'
-
-type ComputerSidecarRequest = {
-  id: number
-  method: ComputerSidecarMethod
-  params: unknown
-}
-
-type ComputerSidecarResponse =
-  | { id: number; ok: true; result: unknown }
-  | { id: number; ok: false; error: { code: string; message: string } }
+export {
+  computerSidecarMissingMessage,
+  type ComputerSidecarMethod
+} from './computer-sidecar-process-types'
 
 type PendingRequest = {
   resolve: (value: unknown) => void
@@ -53,10 +37,6 @@ const IDLE_SHUTDOWN_MS = 2 * 60_000
 
 // Suppress stale child errors without retaining the owner or crashing the process.
 function ignoreStaleChildError(): void {}
-
-export function computerSidecarMissingMessage(entryPath: string): string {
-  return `Computer use isn't available on this host: its Orca install has no computer-use sidecar (${entryPath}). On an Orca server installed before computer use shipped with it, update or reprovision the server.`
-}
 
 export class ComputerSidecarProcess {
   private child: ChildProcess | null = null

@@ -1,7 +1,7 @@
 import { cp, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { inflateRawSync } from 'node:zlib'
+import { inflateRaw } from 'node:zlib'
 import {
   DESKDIVE_EXECUTABLE_NAME,
   DESKDIVE_SUPPORTED_VERSION
@@ -14,6 +14,18 @@ import {
   selectDeskDiveAssets,
   verifySha256
 } from './deskdive-release'
+
+function inflateZipEntry(compressed: Buffer): Promise<Buffer> {
+  return new Promise((resolveInflate, rejectInflate) => {
+    inflateRaw(compressed, (error, result) => {
+      if (error) {
+        rejectInflate(error)
+      } else {
+        resolveInflate(result)
+      }
+    })
+  })
+}
 
 const MAX_EXTRACTED_BYTES = 256 * 1024 * 1024
 const EOCD_SIGNATURE = 0x06054b50
@@ -149,7 +161,7 @@ export async function extractZipSafely(zipBuffer: Buffer, targetDir: string): Pr
     if (compressed.length !== entry.compressedSize) {
       throw new RuntimeClientError('provider_install_failed', 'DeskDive archive entry is truncated')
     }
-    const data = entry.method === 0 ? compressed : inflateRawSync(compressed)
+    const data = entry.method === 0 ? compressed : await inflateZipEntry(compressed)
     if (data.length !== entry.uncompressedSize) {
       throw new RuntimeClientError(
         'provider_install_failed',

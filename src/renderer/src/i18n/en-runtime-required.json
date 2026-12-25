@@ -2102,7 +2102,6 @@
         }
       }
     },
-    "upNext": {},
     "webhooks": {
       "card": {
         "starts": "Webhook · starts “{{automation}}”",
@@ -3734,6 +3733,9 @@
         "neverHeading_one": "Never saved for {{count}} site",
         "neverHeading_other": "Never saved for {{count}} sites"
       }
+    },
+    "computerUseProvider": {
+      "installedVersion": "{{path}} ? v{{version}}"
     },
     "deleteAccount": {
       "confirmEmailLabel": "Type <email>{{email}}</email> to confirm",

@@ -1,4 +1,3 @@
-/* eslint-disable max-lines */
 import * as z from 'zod'
 import type { GlobalSettings } from './global-settings-types'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
@@ -14,18 +13,9 @@ import {
   ProviderAccountOrderUpdateSchema
 } from './provider-account-order-schema'
 import { PausedAccountsSchema } from './paused-accounts'
-import { DEFAULT_COMPUTER_PROVIDER_CONFIG } from '../computer/computer-provider-types'
-import {
-  ComputerProviderPreferenceSchema,
-  DeskDiveExecutablePathSchema
-} from '../computer/computer-provider-settings'
-import { DEFAULT_NATIVE_CHAT_IDLE_STOP_MINUTES } from '../native-chat/settings/native-chat-idle-stop'
-import { NESTED_WORKER_MAX_DEPTH_DEFAULT } from '../orchestration/workers/nested-worker-depth'
-import {
-  DEFAULT_TERMINAL_THEME_DARK,
-  DEFAULT_TERMINAL_THEME_LIGHT,
-  TERMINAL_THEME_NAME_MAX_LENGTH
-} from '../terminal-themes/terminal-theme-defaults'
+import * as computerProviderSettings from '../computer/computer-provider-settings'
+import { HOST_OWNED_SETTING_FALLBACKS } from './host-owned-settings-fallbacks'
+import { TERMINAL_THEME_NAME_MAX_LENGTH } from '../terminal-themes/terminal-theme-defaults'
 
 /** Where a setting is saved: on the host the Settings picker names, or on the computer showing Settings. */
 export type SettingScope = 'host' | 'this-computer'
@@ -183,55 +173,13 @@ const HostOwnedSettingsSchema = z.object({
   orchestrationCoordinatorApprovalsEnabled: z.boolean(),
   experimentalSlackQuestionCards: z.boolean(),
   giteaApiBaseUrl: z.string().nullable(),
-  computerUseProvider: ComputerProviderPreferenceSchema,
-  deskdiveExecutablePath: DeskDiveExecutablePathSchema
+  ...computerProviderSettings.HOST_OWNED_COMPUTER_PROVIDER_SHAPE
 } satisfies { [K in keyof GlobalSettings]?: z.ZodType<Exclude<GlobalSettings[K], undefined>> })
 
 export type HostOwnedSettings = z.output<typeof HostOwnedSettingsSchema>
 export type HostOwnedSettingKey = keyof HostOwnedSettings
 
 /** What the host acts on when its profile has no value. */
-const HOST_OWNED_SETTING_FALLBACKS: HostOwnedSettings = {
-  branchPrefix: 'git-username',
-  branchPrefixCustom: '',
-  workspaceDir: '',
-  nestWorkspaces: true,
-  refreshLocalBaseRefOnWorktreeCreate: false,
-  localBaseRefSuggestionDismissed: false,
-  codexShareHistoryAcrossAccounts: true,
-  providerAccountOrder: {},
-  automaticAccountSwitching: false,
-  pausedAccounts: {},
-  deleteChatHistoryWithWorkspace: false,
-  deleteOrcaChatsWithWorkspace: false,
-  deleteAgentTranscriptsWithWorkspace: false,
-  nativeChatAutoName: true,
-  antigravityChatNaming: false,
-  nativeChatAutoContinueAfterUsageLimit: true,
-  nativeChatIdleStopMinutes: DEFAULT_NATIVE_CHAT_IDLE_STOP_MINUTES,
-  nativeChatIdleCompaction: true,
-  nativeChatBackgroundCompaction: false,
-  nativeChatClaudeArtifactTool: false,
-  nativeChatInheritShellEnvironment: true,
-  nativeChatShellEnvironmentVariables: [],
-  agentDefaultSurface: 'terminal',
-  terminalScopeHistoryByWorktree: true,
-  terminalThemeDark: DEFAULT_TERMINAL_THEME_DARK,
-  terminalThemeLight: DEFAULT_TERMINAL_THEME_LIGHT,
-  terminalUseSeparateLightTheme: true,
-  antigravityGoogleSignIn: 'auto',
-  antigravityServerAutoUpdateEnabled: true,
-  artifactSharingEnabled: false,
-  agentSkillSharingEnabled: false,
-  nestedWorkerMaxDepth: NESTED_WORKER_MAX_DEPTH_DEFAULT,
-  orchestrationWorkerAutoReleaseEnabled: true,
-  orchestrationCoordinatorApprovalsEnabled: false,
-  experimentalSlackQuestionCards: false,
-  giteaApiBaseUrl: null,
-  computerUseProvider: DEFAULT_COMPUTER_PROVIDER_CONFIG.computerUseProvider,
-  deskdiveExecutablePath: DEFAULT_COMPUTER_PROVIDER_CONFIG.deskdiveExecutablePath
-}
-
 export const HOST_OWNED_SETTING_KEYS = HostOwnedSettingsSchema.keyof().options
 
 /** A host without the service behind one of these leaves it out of its reply. */
@@ -257,9 +205,7 @@ export const PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS: readonly HostOwnedSettingKey
   'orchestrationWorkerAutoReleaseEnabled',
   // Lets an agent allow a worker's permission prompt, so no agent, CLI, phone or browser may turn it on.
   'orchestrationCoordinatorApprovalsEnabled',
-  // Selecting a provider and a local executable path is a host-user desktop decision.
-  'computerUseProvider',
-  'deskdiveExecutablePath'
+  ...computerProviderSettings.HOST_OWNED_COMPUTER_PROVIDER_KEYS
 ]
 
 // COMPAT(host-setting-writes): hosts older than `hostSettingWrites` accept exactly the keys they report from this set.
@@ -285,8 +231,7 @@ const HOST_SETTINGS_WRITABLE_WHEN_REPORTED: ReadonlySet<string> = new Set<HostOw
   'antigravityServerAutoUpdateEnabled',
   'providerAccountOrder',
   'nativeChatAutoName',
-  'computerUseProvider',
-  'deskdiveExecutablePath'
+  ...computerProviderSettings.HOST_OWNED_COMPUTER_PROVIDER_KEYS
 ])
 
 /** `host` for every setting declared above. Host settings still on their own transports (agent launch,

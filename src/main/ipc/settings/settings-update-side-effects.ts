@@ -24,7 +24,6 @@ import { applyProxyToElectronUpdaterSession } from '../../updater/lifecycle/elec
 import { getLoadedBrowserSessionRegistry } from '../../browser/loaded-browser-singletons'
 import { prepareLocalWorktreeRootsForRepos } from '../../workspaces/creation/worktree-root-preparation'
 import { scheduleCurrentWorktreeBaseDirectoryWatcherSync } from '../worktrees/creation/worktree-base-directory-watcher'
-import { syncComputerProviderConfig } from '../../computer/computer-provider-service'
 import { haveSameDisabledTuiAgents } from '../../../shared/agent-launch/catalog/tui-agent-selection'
 import {
   claimHeldHermesRepair,
@@ -182,6 +181,7 @@ export async function applySettingsUpdateSideEffects(args: {
     rebuildAppMenu()
   }
   if ('computerUseProvider' in sanitizedArgs || 'deskdiveExecutablePath' in sanitizedArgs) {
+    const { syncComputerProviderConfig } = await import('../../computer/computer-provider-service')
     syncComputerProviderConfig()
   }
 

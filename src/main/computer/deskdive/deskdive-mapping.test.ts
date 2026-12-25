@@ -8,7 +8,7 @@ import {
   extractDeskDiveObservation,
   type DeskDiveActionState
 } from './deskdive-mapping'
-import { mapDeskDiveToolError } from './deskdive-mcp-client'
+import { mapDeskDiveToolError } from './deskdive-mcp-types'
 
 const state = (): DeskDiveActionState => ({
   envelope: {
@@ -78,7 +78,7 @@ describe('DeskDive capability matrix and mapping', () => {
     expect(click.action).toEqual({
       click: { target: { point: { x: 0.5, y: 0.5 } }, button: 'right', count: 2 }
     })
-    expect((click.envelope as Record<string, unknown>).seq).toBe(2)
+    expect(click.envelope).toMatchObject({ seq: 2 })
     expect(click.return_observation).toBe(true)
     const key = buildDeskDiveActionArgs('hotkey', { key: 'CmdOrCtrl+A' }, state())
     expect(key.action).toEqual({ key: { chord: ['Control', 'A'] } })

@@ -2,8 +2,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { DESKDIVE_ASSET_NAME } from './deskdive-release'
 import {
+  DESKDIVE_ASSET_NAME,
   buildUpdateCheckResult,
   isOfficialReleaseUrl,
   isVerifiedDeskDiveVersion,

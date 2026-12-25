@@ -1,5 +1,3 @@
-import type { ComputerProviderCapabilities } from './computer-use-runtime-types'
-
 export const COMPUTER_PROVIDER_IDS = ['macos-native', 'desktop-script', 'deskdive'] as const
 export type ComputerProviderId = (typeof COMPUTER_PROVIDER_IDS)[number]
 export type ComputerProviderPreference = 'auto' | ComputerProviderId
@@ -57,7 +55,6 @@ export type ComputerProviderStatus = {
   preference: ComputerProviderPreference
   activeProvider: ComputerProviderId | null
   deskdive: ComputerDeskDiveInstallStatus
-  capabilities: ComputerProviderCapabilities | null
 }
 
 export type ComputerProviderUpdateCheckResult = {
@@ -93,7 +90,9 @@ export function isVerifiedDeskDiveVersion(version: string | null | undefined): b
 }
 
 export function isComputerProviderId(value: unknown): value is ComputerProviderId {
-  return typeof value === 'string' && (COMPUTER_PROVIDER_IDS as readonly string[]).includes(value)
+  return (
+    typeof value === 'string' && COMPUTER_PROVIDER_IDS.some((providerId) => providerId === value)
+  )
 }
 
 export function normalizeComputerProviderPreference(value: unknown): ComputerProviderPreference {
@@ -115,11 +114,18 @@ export function parseComputerProviderConfigEnv(raw: string | undefined): Compute
     return DEFAULT_COMPUTER_PROVIDER_CONFIG
   }
   try {
-    const parsed = JSON.parse(raw) as Partial<ComputerProviderConfig>
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return DEFAULT_COMPUTER_PROVIDER_CONFIG
+    }
+    const preference = 'computerUseProvider' in parsed ? parsed.computerUseProvider : undefined
+    const executablePath =
+      'deskdiveExecutablePath' in parsed && typeof parsed.deskdiveExecutablePath === 'string'
+        ? parsed.deskdiveExecutablePath
+        : ''
     return {
-      computerUseProvider: normalizeComputerProviderPreference(parsed.computerUseProvider),
-      deskdiveExecutablePath:
-        typeof parsed.deskdiveExecutablePath === 'string' ? parsed.deskdiveExecutablePath : ''
+      computerUseProvider: normalizeComputerProviderPreference(preference),
+      deskdiveExecutablePath: executablePath
     }
   } catch {
     return DEFAULT_COMPUTER_PROVIDER_CONFIG

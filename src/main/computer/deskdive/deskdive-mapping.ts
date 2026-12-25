@@ -4,7 +4,7 @@ import type {
   ComputerSnapshotResult
 } from '../../../shared/computer/computer-use-runtime-types'
 import { RuntimeClientError } from '../runtime-client-error'
-import type { DeskDiveToolResult } from './deskdive-mcp-client'
+import type { DeskDiveToolResult } from './deskdive-mcp-types'
 import { buildDeskDiveSnapshot, extractDeskDiveObservation } from './deskdive-observation'
 
 export * from './deskdive-observation'
@@ -164,7 +164,6 @@ export function buildDeskDiveActionArgs(
     }
     case 'setValue':
     case 'performSecondaryAction':
-    default:
       throw new RuntimeClientError(
         'unsupported_capability',
         `DeskDive provider does not support ${method}`

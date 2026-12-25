@@ -126,6 +126,7 @@ export async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 30_000): 
         `DeskDive release request failed with HTTP ${response.status}`
       )
     }
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: callers validate GitHub release JSON fields after this boundary.
     return (await response.json()) as T
   } catch (error) {
     if (error instanceof RuntimeClientError) {

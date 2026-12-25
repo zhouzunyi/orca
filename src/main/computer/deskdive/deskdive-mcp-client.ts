@@ -1,33 +1,17 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { dirname } from 'node:path'
 import { spawnProcess } from '@orca/process-host'
-import { DESKDIVE_EXECUTABLE_NAME } from '../../../shared/computer/computer-provider-types'
 import { RuntimeClientError } from '../runtime-client-error'
-
-type JsonRpcResponse = {
-  id?: number | string | null
-  result?: unknown
-  error?: { code?: number; message?: string }
-  method?: string
-}
-
-export type DeskDiveTool = {
-  name: string
-  description?: string
-  inputSchema?: Record<string, unknown>
-}
-
-export type DeskDiveToolResult = {
-  content?: {
-    type?: string
-    text?: string
-    data?: string
-    mimeType?: string
-  }[]
-  structuredContent?: Record<string, unknown>
-  isError?: boolean
-  envelope?: Record<string, unknown>
-}
+import {
+  isDeskDiveContentItem,
+  isDeskDiveTool,
+  isJsonRpcResponse,
+  isRecord,
+  mapDeskDiveRpcError,
+  mapDeskDiveToolError,
+  type DeskDiveTool,
+  type DeskDiveToolResult
+} from './deskdive-mcp-types'
 
 type Pending = {
   resolve: (value: unknown) => void
@@ -95,21 +79,25 @@ export class DeskDiveMcpClient {
   }
 
   private async initialize(): Promise<{ name: string; version: string }> {
-    const result = (await this.request('initialize', {
+    const result = await this.request('initialize', {
       protocolVersion: '2025-06-18',
       capabilities: {},
       clientInfo: { name: 'orca-computer-use', version: '1.0.0' }
-    })) as { serverInfo?: { name?: string; version?: string } }
+    })
     this.notify('notifications/initialized', {})
+    const serverInfo = isRecord(result) && isRecord(result.serverInfo) ? result.serverInfo : null
     return {
-      name: result?.serverInfo?.name ?? 'deskdive',
-      version: result?.serverInfo?.version ?? ''
+      name: typeof serverInfo?.name === 'string' ? serverInfo.name : 'deskdive',
+      version: typeof serverInfo?.version === 'string' ? serverInfo.version : ''
     }
   }
 
   async listTools(): Promise<DeskDiveTool[]> {
-    const result = (await this.request('tools/list', {})) as { tools?: DeskDiveTool[] }
-    return result.tools ?? []
+    const result = await this.request('tools/list', {})
+    if (!isRecord(result) || !Array.isArray(result.tools)) {
+      return []
+    }
+    return result.tools.filter(isDeskDiveTool)
   }
 
   async requireTools(): Promise<DeskDiveTool[]> {
@@ -126,14 +114,22 @@ export class DeskDiveMcpClient {
   }
 
   async callTool(name: string, args: Record<string, unknown>): Promise<DeskDiveToolResult> {
-    const result = (await this.request('tools/call', {
-      name,
-      arguments: args
-    })) as DeskDiveToolResult
-    if (result?.isError) {
-      throw mapDeskDiveToolError(result)
+    const result = await this.request('tools/call', { name, arguments: args })
+    if (!isRecord(result)) {
+      return {}
     }
-    return result ?? {}
+    const toolResult: DeskDiveToolResult = {
+      content: Array.isArray(result.content)
+        ? result.content.filter(isDeskDiveContentItem)
+        : undefined,
+      structuredContent: isRecord(result.structuredContent) ? result.structuredContent : undefined,
+      isError: result.isError === true,
+      envelope: isRecord(result.envelope) ? result.envelope : undefined
+    }
+    if (toolResult.isError) {
+      throw mapDeskDiveToolError(toolResult)
+    }
+    return toolResult
   }
 
   async close(): Promise<void> {
@@ -225,15 +221,16 @@ export class DeskDiveMcpClient {
       if (!line) {
         continue
       }
-      let message: JsonRpcResponse
+      let raw: unknown
       try {
-        message = JSON.parse(line) as JsonRpcResponse
+        raw = JSON.parse(line)
       } catch {
         continue
       }
-      if (typeof message.id !== 'number') {
+      if (!isJsonRpcResponse(raw) || typeof raw.id !== 'number') {
         continue
       }
+      const message = raw
       const pending = this.pending.get(message.id)
       if (!pending) {
         continue
@@ -255,64 +252,4 @@ export class DeskDiveMcpClient {
       this.pending.delete(id)
     }
   }
-}
-
-function errorTextFromResult(result: DeskDiveToolResult): string {
-  const texts = (result.content ?? [])
-    .map((item) => (typeof item.text === 'string' ? item.text : ''))
-    .filter(Boolean)
-  return texts.join('\n')
-}
-
-export function mapDeskDiveToolError(result: DeskDiveToolResult): RuntimeClientError {
-  const text = errorTextFromResult(result).toLowerCase()
-  if (text.includes('confirm') || text.includes('approval') || text.includes('review')) {
-    if (text.includes('denied') || text.includes('rejected') || text.includes('cancelled')) {
-      return new RuntimeClientError(
-        'confirmation_denied',
-        errorTextFromResult(result) || 'DeskDive confirmation was denied'
-      )
-    }
-    return new RuntimeClientError(
-      'confirmation_required',
-      errorTextFromResult(result) || 'DeskDive requires local confirmation before this action'
-    )
-  }
-  if (text.includes('timeout')) {
-    return new RuntimeClientError(
-      'action_timeout',
-      errorTextFromResult(result) || 'DeskDive action timed out'
-    )
-  }
-  if (text.includes('unsupported')) {
-    return new RuntimeClientError(
-      'unsupported_capability',
-      errorTextFromResult(result) || 'DeskDive does not support this action'
-    )
-  }
-  if (text.includes('guide')) {
-    return new RuntimeClientError(
-      'permission_denied',
-      errorTextFromResult(result) || 'DeskDive is in guide mode'
-    )
-  }
-  return new RuntimeClientError(
-    'accessibility_error',
-    errorTextFromResult(result) || 'DeskDive tool call failed'
-  )
-}
-
-function mapDeskDiveRpcError(error: { code?: number; message?: string }): RuntimeClientError {
-  const message = error.message ?? 'DeskDive MCP request failed'
-  if (error.code === -32601) {
-    return new RuntimeClientError('unsupported_capability', message)
-  }
-  if (error.code === -32602) {
-    return new RuntimeClientError('invalid_argument', message)
-  }
-  return new RuntimeClientError('accessibility_error', message)
-}
-
-export function deskDiveExecutableName(): string {
-  return DESKDIVE_EXECUTABLE_NAME
 }

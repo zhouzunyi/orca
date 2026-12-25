@@ -6,7 +6,7 @@ import type {
   ComputerSnapshotResult
 } from '../../../shared/computer/computer-use-runtime-types'
 import { DESKDIVE_SUPPORTED_VERSION } from '../../../shared/computer/computer-provider-types'
-import type { DeskDiveToolResult } from './deskdive-mcp-client'
+import type { DeskDiveToolResult } from './deskdive-mcp-types'
 
 export const DESKDIVE_CAPABILITIES = (
   version = DESKDIVE_SUPPORTED_VERSION
@@ -68,9 +68,9 @@ function parseJsonFromText(text: string | undefined): Record<string, unknown> | 
     return null
   }
   try {
-    const parsed = JSON.parse(text) as unknown
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>
+    const parsed: unknown = JSON.parse(text)
+    if (isRecord(parsed)) {
+      return parsed
     }
   } catch {
     // Text is human-readable output, not JSON.
@@ -95,8 +95,8 @@ export function getDeskDiveStructured(result: DeskDiveToolResult): Record<string
 
 function findEnvelope(result: DeskDiveToolResult): Record<string, unknown> | null {
   const direct = result.envelope ?? getDeskDiveStructured(result)?.envelope
-  if (direct && typeof direct === 'object' && !Array.isArray(direct)) {
-    return direct as Record<string, unknown>
+  if (isRecord(direct)) {
+    return direct
   }
   const structured = getDeskDiveStructured(result)
   if (
