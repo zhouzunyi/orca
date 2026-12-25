@@ -1,7 +1,7 @@
 # 计划：DeskDive 可选接入 + 可扩展后端（源自 intent.md 与 spec.md）
 来源：intent.md（提交 853e93165bf921ccda7ede68b14916565456cc15）、spec.md（提交 f7a8f1d329af4af80a5e45da0bf95e23d8c09620）
 作者：起草：开发流程 worker；批准：owner
-状态：待批准
+状态：已批准
 
 ## 改动文件
 - **`src/shared/computer/computer-provider-types.ts`（新增）：** 定义 provider 标识、配置、探测结果、下载安装状态、能力矩阵与平台能力元数据。
