@@ -1,7 +1,7 @@
 001 G2 spec 实际应用的政策/技能与版本记录
-生成日期：2026-12-25
-仓库基线：feat/001-deskdive-optional，HEAD 853e93165bf921ccda7ede68b14916565456cc15（intent 已接受提交；基于 origin/main 68c8190c）
-说明：本次没有使用仓库外的组织品牌/UX/安全技能；以下为实际阅读并应用的仓库政策、约定、参考文档/代码及 Bot 模板版本。所有路径相对于需求 worktree，除 workflow-kit 文件注明绝对路径。
+生成日期：2026-12-25（同日按最新简洁规范压缩重写 spec.md）
+仓库基线：feat/001-deskdive-optional，HEAD fc18c6f0adbc6f1265faa651622ffb9abe6fef1c（spec 初次提交；intent 已接受提交 853e93165bf921ccda7ede68b14916565456cc15；基于 origin/main 68c8190c）
+说明：本次没有使用仓库外的组织品牌/UX/安全技能；以下为实际阅读并应用的仓库政策、约定、参考文档/代码及 Bot 模板版本。所有路径相对于需求 worktree，除 workflow-kit 与 Bot 技能文件注明绝对路径。
 
 一、仓库政策与规范
 - AGENTS.md
@@ -60,13 +60,16 @@
   应用：DeskDive v0.4.2 Windows 便携版实测事实（doctor 6 项通过、MCP 握手 6 个工具名称、MIT OR Apache-2.0、OpenCode 配置形态）；未把它未验证的工具 schema 写成事实。
 
 四、Bot 技能/模板与流程文件版本
+- C:\Users\57779\.orca\bots\bot\skills\dev-workflow\references\spec-template.md
+  sha256：44b4f43134b95dcaf819332c0cefd111682bc7c96f4deab63dc8907138fbff7b（经实际重新计算一致）
+  应用：最新简洁 spec 模板（官方五段结构；需求 R1–R10、设计 3–6 条短点、总行数 30–50、尽量一页；本次压缩重写使用）。
 - D:\57779\orca\workspace\workflow-kit\stages\02-spec.md
   sha256：802843fc36be2a3b9c05afb2aa2f7d80feff71da599aabe8c2841bebfaa11c55
-  应用：The AI-native SDLC playbook「02 Design」中文规范、官方中文提示词与中文预填充 spec 模板。
+  应用：The AI-native SDLC playbook「02 Design」中文规范、官方中文提示词与中文预填充 spec 模板（首次 spec 生成使用）。
 - D:\57779\orca\workspace\workflow-kit\stages\01-intent.md
   sha256：c243ab58902efa3745740cd0e4f942e0efee7b10c7fc0a6818df0d444e1f4325
   应用：G1/G2 阶段衔接与治理要求参考。
-- skills/dev-workflow/references/spec-template.md
-  结果：未找到该文件（需求 worktree 与 D:\57779\orca\workspace\workflow-kit 下均无 skills/dev-workflow 目录）；未应用，sha256 不适用。实际使用的模板为上述 stages/02-spec.md 与任务简报中给出的中文预填充模板。
+- skills/dev-workflow/references/spec-template.md（仓库内路径）
+  结果：需求 worktree 与 D:\57779\orca\workspace\workflow-kit 下均无该文件；实际模板位于上述 C:\Users\57779\.orca\bots\bot\skills\dev-workflow\references\spec-template.md。
 - D:\57779\orca\workspace\workflow-kit\pilot-orca\.agents\skills\* 与 AGENTS.append.md
   结果：pilot-orca README 标明其为历史参考、未合入仓库；本次未应用，也不存在于需求 worktree。
