@@ -1,0 +1,72 @@
+001 G2 spec 实际应用的政策/技能与版本记录
+生成日期：2026-12-25
+仓库基线：feat/001-deskdive-optional，HEAD 853e93165bf921ccda7ede68b14916565456cc15（intent 已接受提交；基于 origin/main 68c8190c）
+说明：本次没有使用仓库外的组织品牌/UX/安全技能；以下为实际阅读并应用的仓库政策、约定、参考文档/代码及 Bot 模板版本。所有路径相对于需求 worktree，除 workflow-kit 文件注明绝对路径。
+
+一、仓库政策与规范
+- AGENTS.md
+  git blob：ec8b33b66639efd989784b65508757414ba89b4c
+  sha256：9570eda8f805c5b89149a073b4c66b5acb67ce3fbe327b4d974ff86cb73d6082
+  应用：Checks、Repo Rules、Design System、Electron UI Validation、Code Style、First-Class Citizens（跨平台/远程/移动/folder 工作区）。
+- docs/STYLEGUIDE.md
+  git blob：09fb79eb59bd5fe8d536db52db0e4050718547e2
+  sha256：fa4d9170986dae564d69b0c647046f4ee9186995d40731eeb2288fabefae2837
+  应用：Settings UI 的布局、颜色/间距/排版 token、shadcn 基础组件与交互规范。
+- docs/agents-md-refs/cross-platform-support.md
+  git blob：53829c75d38108cfd608d94070e6567a948c024e
+  sha256：cafad4a493618b7451a8ab3f554daf8b7bfe5d10716f98feccb203b26e54ef5e
+  应用：跨平台运行期守卫、Windows 路径/进程约定、不假设单一平台。
+
+二、安全、权限、团队策略与既有 Computer Use 约定
+- src/main/computer/computer-team-policy.ts
+  git blob：c4a65cc3c28082b6f4196531a64d186f991120a7
+  sha256：0ee8a4171c82889d3ff4d986a60e383f3124a860acbe20927a940e5ea7684ac7
+  应用：团队策略 `desktop.computerUse=false` 禁用 Computer Use 的外层门禁。
+- src/main/runtime/rpc/callers/rpc-method-permission.ts
+  git blob：e81a0e70a70b17ec3c4f59f07cf0a07dee5feb3a
+  sha256：75df50827c948b25298a81e00d78932857d779911142084a9f5cc1b74198d2d4
+  应用：`desktop-control` 权限、配对应授权、settings/workspace 等权限分层。
+- src/main/computer/action-contracts/computer-provider-action-validation.ts
+  sha256：6a5e396a5440559cb5252a98c158feece5be202d0c6b07ad9c0884c74c15b638
+  应用：provider 动作参数校验、快捷键拦截、粘贴校验等共享安全契约（含 src/main/computer/action-contracts/ 目录）。
+- src/main/computer/sidecar-transport/sidecar-client.ts
+  sha256：2fec752893bae34a023a517885c93339e44692bee087c537931742d87cac09da
+  应用：主进程-侧车调用边界、团队策略门禁、动作验证归一化。
+- src/shared/computer/computer-use-runtime-types.ts
+  sha256：c7b461e0831886703e9e256cd4b44692db1efe0977fd9e5a7d16a757c12df463
+  应用：Computer Use 规范类型、错误码、capabilities、snapshot/action 元数据契约。
+- src/main/computer/computer-provider-lifecycle.ts
+  sha256：abf52b41caf3489a2227bd5097919ac01f60f72047f050b4fa1df82e4c617785
+  应用：现有 macOS native / desktop-script provider 二选一生命周期现状。
+- src/shared/settings/settings-file/portable-settings.ts
+  sha256：01e2041994437360c74a942ade473f5e81ba8ee043e85e3c2212526e5249b6ea
+  应用：可携带 settings.json 禁止路径/命令/环境变量等设置的规定（DeskDive 路径不入可携带设置）。
+- docs/site/content/docs/cli/computer-use.mdx
+  sha256：4d73f1de20c6a0ee308e5fb6da43ac3644f48c7cdd9b527f4432e069ccbdd475
+  应用：Computer Use CLI/权限/平台行为/限制与用户文档现状。
+- skills/orca-computer-use/SKILL.md
+  sha256：f15e6e66e1f5e6e1152bc0c9000062d0ed3a696618d25a31a641539492a6a721
+  应用：agent 使用 Computer Use 的技能入口与能力/错误恢复约定（含 src/cli/skills/guides/orca-computer-use.md 参考指南）。
+- src/renderer/src/components/settings/computer-use/ComputerUsePane.tsx
+  sha256：3a613e3d2866410f111ed560cde698da361fda8ec87943711de1c4de75573753
+  应用：Settings → Computer Use 现有权限/技能设置 UI 模式与团队禁用态。
+- src/renderer/src/i18n/locales/en.json（及同目录现有语言资源）
+  sha256：3ae5daf580597a5e78798588348c81d4625e769652fe827543cf2b0bdaa87f92
+  应用：i18n key/多语言资源约定（UI 文案不硬编码）。
+
+三、背景与实测资料（只读）
+- D:\57779\orca\workspace\workflow-kit\pilot-orca\feature-001-computer-use-alternatives.md
+  sha256：c11abe6bda40019a40bb1c83fbd63ce2d00c46b7b7b0be9927b6e5571c7e7963
+  应用：DeskDive v0.4.2 Windows 便携版实测事实（doctor 6 项通过、MCP 握手 6 个工具名称、MIT OR Apache-2.0、OpenCode 配置形态）；未把它未验证的工具 schema 写成事实。
+
+四、Bot 技能/模板与流程文件版本
+- D:\57779\orca\workspace\workflow-kit\stages\02-spec.md
+  sha256：802843fc36be2a3b9c05afb2aa2f7d80feff71da599aabe8c2841bebfaa11c55
+  应用：The AI-native SDLC playbook「02 Design」中文规范、官方中文提示词与中文预填充 spec 模板。
+- D:\57779\orca\workspace\workflow-kit\stages\01-intent.md
+  sha256：c243ab58902efa3745740cd0e4f942e0efee7b10c7fc0a6818df0d444e1f4325
+  应用：G1/G2 阶段衔接与治理要求参考。
+- skills/dev-workflow/references/spec-template.md
+  结果：未找到该文件（需求 worktree 与 D:\57779\orca\workspace\workflow-kit 下均无 skills/dev-workflow 目录）；未应用，sha256 不适用。实际使用的模板为上述 stages/02-spec.md 与任务简报中给出的中文预填充模板。
+- D:\57779\orca\workspace\workflow-kit\pilot-orca\.agents\skills\* 与 AGENTS.append.md
+  结果：pilot-orca README 标明其为历史参考、未合入仓库；本次未应用，也不存在于需求 worktree。
