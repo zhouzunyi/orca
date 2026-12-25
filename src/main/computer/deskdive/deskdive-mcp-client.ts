@@ -3,9 +3,12 @@ import { dirname } from 'node:path'
 import { spawnProcess } from '@orca/process-host'
 import { RuntimeClientError } from '../runtime-client-error'
 import { closeChildGracefully, DEFAULT_CHILD_CLOSE_GRACE_MS } from '../child-process-shutdown'
-import { reportComputerSidecarChildProcess } from '../sidecar-transport/computer-sidecar-diagnostics'
 import {
-  isDeskDiveContentItem,
+  reportComputerDiagnostic,
+  reportComputerSidecarChildProcess
+} from '../sidecar-transport/computer-sidecar-diagnostics'
+import {
+  buildDeskDiveToolResult,
   isDeskDiveTool,
   mapDeskDiveRpcError,
   parseDeskDiveNotification,
@@ -23,6 +26,9 @@ type Pending = {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
   timer: NodeJS.Timeout
+  timeoutMs: number
+  toolName?: string
+  discarded?: boolean
   onNotification?: (notification: DeskDiveNotification) => RuntimeClientError | null
 }
 
@@ -146,23 +152,10 @@ export class DeskDiveMcpClient {
       (notification) => {
         notifications.push(notification)
         return mapDeskDiveNotificationError(notification)
-      }
+      },
+      name
     )
-    const toolResult: DeskDiveToolResult = {
-      ...(isRecord(result)
-        ? {
-            content: Array.isArray(result.content)
-              ? result.content.filter(isDeskDiveContentItem)
-              : undefined,
-            structuredContent: isRecord(result.structuredContent)
-              ? result.structuredContent
-              : undefined,
-            isError: result.isError === true,
-            envelope: isRecord(result.envelope) ? result.envelope : undefined
-          }
-        : {}),
-      notifications
-    }
+    const toolResult = buildDeskDiveToolResult(result, notifications)
     if (toolResult.isError) {
       throw mapDeskDiveToolError(toolResult)
     }
@@ -205,7 +198,8 @@ export class DeskDiveMcpClient {
     method: string,
     params: unknown,
     timeoutMs = this.requestTimeoutMs,
-    onNotification?: (notification: DeskDiveNotification) => RuntimeClientError | null
+    onNotification?: (notification: DeskDiveNotification) => RuntimeClientError | null,
+    toolName?: string
   ): Promise<unknown> {
     const child = this.child
     if (!child || child.killed || !child.stdin.writable) {
@@ -219,7 +213,14 @@ export class DeskDiveMcpClient {
         this.pending.delete(id)
         reject(new RuntimeClientError('action_timeout', `DeskDive MCP ${method} timed out`))
       }, timeoutMs)
-      this.pending.set(id, { resolve, reject, timer, onNotification })
+      this.pending.set(id, {
+        resolve,
+        reject,
+        timer,
+        timeoutMs,
+        toolName,
+        onNotification
+      })
       try {
         child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
       } catch (error) {
@@ -254,11 +255,21 @@ export class DeskDiveMcpClient {
       const notification = parseDeskDiveNotification(raw)
       if (notification) {
         for (const [pendingId, pending] of this.pending) {
+          if (pending.discarded) {
+            continue
+          }
           const earlyError = pending.onNotification?.(notification)
           if (earlyError) {
             clearTimeout(pending.timer)
-            this.pending.delete(pendingId)
+            pending.discarded = true
             pending.reject(earlyError)
+            const cleanup = setTimeout(() => {
+              if (this.pending.get(pendingId) === pending) {
+                this.pending.delete(pendingId)
+              }
+            }, pending.timeoutMs)
+            cleanup.unref?.()
+            pending.timer = cleanup
           }
         }
         continue
@@ -272,6 +283,14 @@ export class DeskDiveMcpClient {
       }
       clearTimeout(pending.timer)
       this.pending.delete(raw.id)
+      if (pending.discarded) {
+        if (process.send) {
+          reportComputerDiagnostic(
+            `Discarded a late DeskDive ${pending.toolName ?? 'tool'} response after confirmation was requested.`
+          )
+        }
+        continue
+      }
       if (isRecord(raw.error)) {
         pending.reject(
           mapDeskDiveRpcError({

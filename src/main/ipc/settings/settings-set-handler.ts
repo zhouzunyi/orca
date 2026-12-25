@@ -42,6 +42,7 @@ export type SettingsSetHostEffects = {
     sanitizedArgs: Partial<GlobalSettings>
     before: GlobalSettings
     result: GlobalSettings
+    providerSettingsValidated?: boolean
   }) => Promise<void> | void
 }
 
@@ -139,6 +140,7 @@ export async function handleSettingsSet(
   if ('defaultWorktreeHostId' in args) {
     sanitizedArgs.defaultWorktreeHostId = normalizeDefaultWorktreeHostId(args.defaultWorktreeHostId)
   }
+  let providerSettingsValidated = false
   if (
     sanitizedArgs.computerUseProvider !== undefined ||
     sanitizedArgs.deskdiveExecutablePath !== undefined
@@ -154,6 +156,7 @@ export async function handleSettingsSet(
     )
     sanitizedArgs.computerUseProvider = validated.computerUseProvider
     sanitizedArgs.deskdiveExecutablePath = validated.deskdiveExecutablePath
+    providerSettingsValidated = true
   }
   if ('mobilePairingCustomAddress' in args) {
     sanitizedArgs.mobilePairingCustomAddress = normalizeMobilePairingCustomAddress(
@@ -245,7 +248,8 @@ export async function handleSettingsSet(
     managedHooksDispatched: !!saved,
     heldProof: proof,
     before,
-    result
+    result,
+    providerSettingsValidated
   })
   return { sanitizedArgs, before, result, ...(saved && { hookResult: saved.hookResult }) }
 }

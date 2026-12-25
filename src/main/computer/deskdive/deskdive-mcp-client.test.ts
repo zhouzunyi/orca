@@ -238,12 +238,64 @@ describe('DeskDiveMcpClient process cleanup and notifications', () => {
     const client = new DeskDiveMcpClient('C:\\DeskDive\\deskdive.exe', 1000)
     await client.connect()
 
-    await expect(client.callTool('desktop_act', {})).rejects.toMatchObject({
-      code: 'confirmation_required'
-    })
+    for (const waitingStatus of ['awaiting_confirmation', 'review_active', 'pending']) {
+      status = waitingStatus
+      await expect(client.callTool('desktop_act', {}), waitingStatus).rejects.toMatchObject({
+        code: 'confirmation_required',
+        message: expect.stringContaining('review-1')
+      })
+    }
     status = 'review_rejected'
     await expect(client.callTool('desktop_act', {})).rejects.toMatchObject({
       code: 'confirmation_denied'
+    })
+    status = 'completed'
+    await expect(client.callTool('desktop_act', {})).resolves.toMatchObject({
+      structuredContent: { status: 'completed' }
+    })
+  })
+
+  it('discards a late tool response after an early confirmation rejection and keeps later calls working', async () => {
+    let calls = 0
+    const child = fakeMcpChild((request) => {
+      if (request.method === 'initialize') {
+        send(child, {
+          jsonrpc: '2.0',
+          id: request.id,
+          result: { serverInfo: { name: 'deskdive', version: '0.4.2' } }
+        })
+      }
+      if (request.method === 'tools/call') {
+        calls += 1
+        if (calls === 1) {
+          send(child, {
+            jsonrpc: '2.0',
+            method: 'notifications/message',
+            params: { status: 'confirmation_pending', review_id: 'review-late' }
+          })
+          send(child, {
+            jsonrpc: '2.0',
+            id: request.id,
+            result: { content: [], structuredContent: { width: 100, height: 100 } }
+          })
+          return
+        }
+        send(child, {
+          jsonrpc: '2.0',
+          id: request.id,
+          result: { content: [], structuredContent: { observation_id: 7, width: 100, height: 100 } }
+        })
+      }
+    })
+    spawnProcess.mockImplementation(() => child)
+    const client = new DeskDiveMcpClient('C:\\DeskDive\\deskdive.exe', 1000)
+    await client.connect()
+
+    await expect(client.callTool('desktop_act', {})).rejects.toMatchObject({
+      code: 'confirmation_required'
+    })
+    await expect(client.callTool('desktop_observe', {})).resolves.toMatchObject({
+      structuredContent: { observation_id: 7 }
     })
   })
 

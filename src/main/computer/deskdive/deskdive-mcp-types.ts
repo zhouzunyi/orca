@@ -66,6 +66,24 @@ export function isJsonRpcResponse(value: unknown): value is JsonRpcResponse {
   return true
 }
 
+export function buildDeskDiveToolResult(
+  result: unknown,
+  notifications: DeskDiveNotification[]
+): DeskDiveToolResult {
+  if (!isRecord(result)) {
+    return { notifications }
+  }
+  return {
+    content: Array.isArray(result.content)
+      ? result.content.filter(isDeskDiveContentItem)
+      : undefined,
+    structuredContent: isRecord(result.structuredContent) ? result.structuredContent : undefined,
+    isError: result.isError === true,
+    envelope: isRecord(result.envelope) ? result.envelope : undefined,
+    notifications
+  }
+}
+
 export function parseDeskDiveNotification(value: unknown): DeskDiveNotification | null {
   if (!isRecord(value) || typeof value.method !== 'string') {
     return null

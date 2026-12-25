@@ -23,9 +23,9 @@ function normalizeToken(value: string): string {
 const DENIED_TOKEN =
   /(?:confirm|review|approval|permission).*(?:denied|rejected|cancelled|canceled|expired|withdrawn|refused)|(?:denied|rejected|cancelled|canceled|expired|withdrawn|refused).*(?:confirm|review|approval)|^(?:confirmation_)?(?:denied|rejected|cancelled|canceled|expired|withdrawn|refused)$/
 const REQUIRED_TOKEN =
-  /^(?:awaiting|pending|requires?|review|confirmation|permission).*(?:confirm|review|approval|pending)|^(?:confirm|review|approval).*(?:required|pending|needed|unavailable)|^permission_pending$/
+  /^(?:pending|awaiting|required)$|(?:confirm|review|approval).*(?:required|pending|awaiting|active|needed|unavailable|requested)|(?:awaiting|pending|required|needs?).*(?:confirm|review|approval)|^(?:permission.*pending|pending.*permission|step_?confirm)$/
 const RESOLVED_TOKEN =
-  /^(?:confirmed|approved|completed|applied|applied_unverified|resolved|continued|resumed|ready|idle|terminated)$/
+  /^(?:confirmed|approved|completed|applied|applied_unverified|resolved|continued|resumed|ready|idle|terminated|stopped|stopping|done|finished|success|succeeded)$/
 const TIMEOUT_TOKEN = /^(?:action_)?timeout$|^timed_out$/
 const UNSUPPORTED_TOKEN =
   /^(?:unsupported|not_supported|unsupported_capability|unsupported_action)$/
@@ -44,10 +44,28 @@ const GUIDE_TEXT =
 
 export type DeskDiveConfirmationSignal = 'required' | 'denied' | 'resolved' | null
 
+type StructuredReviewState = {
+  hasReviewId: boolean
+  reviewId: string | null
+  requiredFlag: boolean
+}
+
+function emptyReviewState(): StructuredReviewState {
+  return { hasReviewId: false, reviewId: null, requiredFlag: false }
+}
+
+function isReviewIdKey(normalizedKey: string): boolean {
+  return (
+    normalizedKey === 'review_id' ||
+    normalizedKey === 'reviewid' ||
+    (normalizedKey.includes('review') && normalizedKey.endsWith('_id'))
+  )
+}
+
 function collectStructuredTokens(
   value: unknown,
   tokens: string[],
-  review: { hasReviewId: boolean; requiredFlag: boolean },
+  review: StructuredReviewState,
   depth = 0
 ): void {
   if (depth > 3 || !isRecord(value)) {
@@ -55,20 +73,27 @@ function collectStructuredTokens(
   }
   for (const [key, entry] of Object.entries(value)) {
     const normalizedKey = normalizeToken(key)
-    if (normalizedKey === 'review_id' && (typeof entry === 'string' || typeof entry === 'number')) {
+    const reviewIdKey = isReviewIdKey(normalizedKey)
+    if (
+      reviewIdKey &&
+      ((typeof entry === 'string' && entry.length > 0) || typeof entry === 'number')
+    ) {
       review.hasReviewId = true
+      review.reviewId = String(entry)
     }
     if (
       entry === true &&
       (normalizedKey.includes('confirm') || normalizedKey.includes('review')) &&
       (normalizedKey.includes('required') ||
         normalizedKey.includes('pending') ||
-        normalizedKey.includes('awaiting'))
+        normalizedKey.includes('awaiting') ||
+        normalizedKey.includes('active'))
     ) {
       review.requiredFlag = true
     }
     if (
       typeof entry === 'string' &&
+      !reviewIdKey &&
       (/(?:status|state|code|reason|decision|verdict|kind|message)$/.test(normalizedKey) ||
         normalizedKey.includes('confirm') ||
         normalizedKey.includes('review'))
@@ -94,10 +119,7 @@ export function classifyDeskDiveNotification(
   }
   const tokens: string[] = []
   if (isRecord(notification.params)) {
-    collectStructuredTokens(notification.params, tokens, {
-      hasReviewId: false,
-      requiredFlag: false
-    })
+    collectStructuredTokens(notification.params, tokens, emptyReviewState())
   }
   if (
     tokens.some((token) => DENIED_TOKEN.test(token)) ||
@@ -165,6 +187,7 @@ function errorMessage(
 type AnalyzedResult = {
   denied: boolean
   required: boolean
+  reviewId: string | null
   tokens: string[]
   text: string
 }
@@ -172,44 +195,59 @@ type AnalyzedResult = {
 function analyzeResult(result: DeskDiveToolResult): AnalyzedResult {
   const structured = getDeskDiveStructured(result)
   const tokens: string[] = []
-  const review = { hasReviewId: false, requiredFlag: false }
+  const review = emptyReviewState()
   if (structured) {
     collectStructuredTokens(structured, tokens, review)
   }
   const text = errorMessage(result, structured)
   const lowerText = text.toLowerCase()
   const notification = latestNotificationSignal(result)
+  const tokenDenied = tokens.some((token) => DENIED_TOKEN.test(token))
+  const tokenRequired = review.requiredFlag || tokens.some((token) => REQUIRED_TOKEN.test(token))
+  const tokenResolved = tokens.some((token) => RESOLVED_TOKEN.test(token))
+  const notificationResolved = notification === 'resolved'
+  const notificationDenied = notification === 'denied'
+  const notificationRequired = notification === 'required'
+  const hasStructuredReviewState =
+    review.hasReviewId || tokenDenied || tokenRequired || tokenResolved
   const denied =
-    tokens.some((token) => DENIED_TOKEN.test(token)) ||
-    notification === 'denied' ||
-    DENIED_TEXT.test(lowerText)
-  const completed = tokens.some((token) => RESOLVED_TOKEN.test(token))
-  const explicitRequired =
-    review.requiredFlag ||
-    tokens.some((token) => REQUIRED_TOKEN.test(token)) ||
-    notification === 'required' ||
-    REQUIRED_TEXT.test(lowerText)
-  const reviewRequired =
-    review.hasReviewId &&
-    !completed &&
-    notification !== 'resolved' &&
-    (result.isError === true || explicitRequired)
-  return { denied, required: explicitRequired || reviewRequired, tokens, text }
+    tokenDenied ||
+    notificationDenied ||
+    (!tokenResolved && !notificationResolved && DENIED_TEXT.test(lowerText))
+  const structuredRequired =
+    tokenRequired || (review.hasReviewId && !tokenResolved && !notificationResolved)
+  const required =
+    !denied &&
+    !notificationResolved &&
+    (notificationRequired ||
+      structuredRequired ||
+      (!hasStructuredReviewState && REQUIRED_TEXT.test(lowerText)))
+  return { denied, required, reviewId: review.reviewId, tokens, text }
+}
+
+function confirmationRequiredMessage(analyzed: AnalyzedResult): string {
+  const base = analyzed.text || 'DeskDive requires local confirmation before this action'
+  if (!analyzed.reviewId || base.includes(analyzed.reviewId)) {
+    return base
+  }
+  return `${base} (review_id: ${analyzed.reviewId})`
+}
+
+function confirmationDeniedMessage(analyzed: AnalyzedResult): string {
+  const base = analyzed.text || 'DeskDive confirmation was denied or expired'
+  if (!analyzed.reviewId || base.includes(analyzed.reviewId)) {
+    return base
+  }
+  return `${base} (review_id: ${analyzed.reviewId})`
 }
 
 export function deskDiveConfirmationError(result: DeskDiveToolResult): RuntimeClientError | null {
   const analyzed = analyzeResult(result)
   if (analyzed.denied) {
-    return new RuntimeClientError(
-      'confirmation_denied',
-      analyzed.text || 'DeskDive confirmation was denied or expired'
-    )
+    return new RuntimeClientError('confirmation_denied', confirmationDeniedMessage(analyzed))
   }
   if (analyzed.required) {
-    return new RuntimeClientError(
-      'confirmation_required',
-      analyzed.text || 'DeskDive requires local confirmation before this action'
-    )
+    return new RuntimeClientError('confirmation_required', confirmationRequiredMessage(analyzed))
   }
   return null
 }
@@ -219,16 +257,10 @@ export function mapDeskDiveToolError(result: DeskDiveToolResult): RuntimeClientE
   const { tokens, text } = analyzed
   const lowerText = text.toLowerCase()
   if (analyzed.denied) {
-    return new RuntimeClientError(
-      'confirmation_denied',
-      text || 'DeskDive confirmation was denied or expired'
-    )
+    return new RuntimeClientError('confirmation_denied', confirmationDeniedMessage(analyzed))
   }
   if (analyzed.required) {
-    return new RuntimeClientError(
-      'confirmation_required',
-      text || 'DeskDive requires local confirmation before this action'
-    )
+    return new RuntimeClientError('confirmation_required', confirmationRequiredMessage(analyzed))
   }
   if (tokens.some((token) => TIMEOUT_TOKEN.test(token)) || TIMEOUT_TEXT.test(lowerText)) {
     return new RuntimeClientError('action_timeout', text || 'DeskDive action timed out')

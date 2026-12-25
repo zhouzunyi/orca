@@ -51,6 +51,16 @@ describe('computer sidecar provider transitions', () => {
     expect(instances).toHaveLength(2)
   })
 
+  it('continues queued requests when the previous shutdown rejects', async () => {
+    const client = await import('./sidecar-client')
+    await client.callComputerSidecarCapabilities()
+    instances[0]?.shutdown.mockRejectedValueOnce(new Error('shutdown failed'))
+
+    client.resetComputerSidecar()
+    await expect(client.callComputerSidecarCapabilities()).resolves.toEqual({ provider: 'fake' })
+    expect(instances).toHaveLength(2)
+  })
+
   it('queues new requests until the previous provider sidecar drains', async () => {
     const client = await import('./sidecar-client')
     await client.callComputerSidecarCapabilities()

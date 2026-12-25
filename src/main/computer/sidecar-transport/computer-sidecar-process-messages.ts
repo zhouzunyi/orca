@@ -14,6 +14,13 @@ export type SidecarPendingRequest = {
   timer: NodeJS.Timeout
 }
 
+/**
+ * Tracks provider child PIDs reported by the sidecar so parent-side exit/reset cleanup can
+ * terminate descendants. Spawn/exit messages keep the set current; cleanup runs immediately on
+ * sidecar exit or shutdown. A PID reuse race is limited to the window between an unreported
+ * sidecar crash and this cleanup, so Windows taskkill /T /F on a live sidecar remains the
+ * primary tree-termination path and this is the orphan fallback.
+ */
 export class SidecarDescendantTracker {
   private readonly pids = new Set<number>()
 

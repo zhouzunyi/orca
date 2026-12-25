@@ -40,6 +40,7 @@ vi.mock('../../../shared/runtime/bun-compiled-executable', () => ({
 }))
 
 import { ComputerSidecarProcess } from './computer-sidecar-process'
+import { drainQueueThenShutdown } from './computer-sidecar-shutdown'
 
 const ENTRY_PATH = '/app/out/main/computer-sidecar.js'
 const RESOURCES = '/Applications/Orca.app/Contents/Resources'
@@ -316,6 +317,33 @@ describe('ComputerSidecarProcess runtime selection', () => {
     expect(runProcess).toHaveBeenCalledWith(
       expect.objectContaining({ args: ['/pid', '6161', '/t', '/f'] })
     )
+  })
+
+  it('shares one shutdown promise across concurrent shutdown calls', async () => {
+    setPlatform('win32')
+    const child = answeringChild(undefined, { ignoreShutdown: true })
+    spawnProcess.mockImplementation(() => child)
+    sidecar = new ComputerSidecarProcess(ENTRY_PATH)
+    await sidecar.call('capabilities', {})
+
+    const first = sidecar.shutdown(10)
+    const second = sidecar.shutdown(10)
+    expect(second).toBe(first)
+    await first
+
+    expect(forceTerminateProcessTree).toHaveBeenCalledTimes(1)
+  })
+
+  it('settles drainQueueThenShutdown even when shutdown rejects', async () => {
+    await expect(
+      drainQueueThenShutdown(
+        Promise.resolve(),
+        async () => {
+          throw new Error('shutdown failed')
+        },
+        100
+      )
+    ).resolves.toBeUndefined()
   })
 
   it('rejects calls after shutdown and never respawns the old sidecar provider', async () => {

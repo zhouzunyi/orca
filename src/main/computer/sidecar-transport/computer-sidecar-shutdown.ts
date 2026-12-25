@@ -9,8 +9,9 @@ export function drainQueueThenShutdown(
   shutdown: () => Promise<void>,
   timeoutMs: number
 ): Promise<void> {
+  const runShutdown = (): Promise<void> => shutdown().catch(() => {})
   if (!queueTail) {
-    return shutdown()
+    return runShutdown()
   }
   return new Promise<void>((resolve) => {
     let settled = false
@@ -20,12 +21,44 @@ export function drainQueueThenShutdown(
       }
       settled = true
       clearTimeout(timer)
-      void shutdown().then(resolve)
+      void runShutdown().then(resolve)
     }
     const timer = setTimeout(finish, timeoutMs)
     timer.unref()
     void queueTail.then(finish, finish)
   })
+}
+
+export function scheduleSidecarIdleShutdown(args: {
+  timeoutMs: number
+  isIdle: () => boolean
+  onElapsed: () => void
+}): ReturnType<typeof setTimeout> | null {
+  if (!args.isIdle()) {
+    return null
+  }
+  const timer = setTimeout(() => {
+    if (args.isIdle()) {
+      args.onElapsed()
+    }
+  }, args.timeoutMs)
+  timer.unref()
+  return timer
+}
+
+export async function shutdownSidecar(
+  child: ChildProcess | null,
+  nextId: number,
+  graceMs: number,
+  cleanup: () => Promise<void>
+): Promise<void> {
+  try {
+    if (child) {
+      await shutdownComputerSidecarChild(child, { nextId, graceMs })
+    }
+  } finally {
+    await cleanup()
+  }
 }
 
 export async function shutdownComputerSidecarChild(

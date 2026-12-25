@@ -190,32 +190,53 @@ describe('DeskDive capability matrix and mapping', () => {
   })
 
   it('maps confirmation fields, review ids and notification state changes on success and error results', () => {
-    expect(
-      deskDiveConfirmationError({
-        structuredContent: { status: 'awaiting_confirmation', review_id: 'review-1' }
-      })?.code
-    ).toBe('confirmation_required')
+    for (const status of ['awaiting_confirmation', 'review_active', 'pending']) {
+      const error = deskDiveConfirmationError({
+        structuredContent: { status, review_id: 'review-1' }
+      })
+      expect(error?.code, status).toBe('confirmation_required')
+      expect(error?.message, status).toContain('review-1')
+    }
+    for (const status of ['pending', 'awaiting', 'required']) {
+      expect(deskDiveConfirmationError({ structuredContent: { status } })?.code, status).toBe(
+        'confirmation_required'
+      )
+    }
     expect(
       deskDiveConfirmationError({
         structuredContent: { status: 'review_rejected', review_id: 'review-1' }
       })?.code
     ).toBe('confirmation_denied')
+    for (const status of ['completed', 'applied', 'applied_unverified', 'terminated', 'ready']) {
+      expect(
+        deskDiveConfirmationError({
+          structuredContent: { status, review_id: 'review-1' }
+        }),
+        status
+      ).toBeNull()
+    }
     expect(
       deskDiveConfirmationError({
-        structuredContent: { status: 'completed', review_id: 'review-1' }
-      })
-    ).toBeNull()
-    expect(
-      deskDiveConfirmationError({
-        structuredContent: { status: 'ready', review_id: 'review-1' }
-      })
-    ).toBeNull()
+        structuredContent: { status: 'cancelled' }
+      })?.code
+    ).toBe('confirmation_denied')
     expect(
       deskDiveConfirmationError({
         content: [],
         notifications: [{ method: 'notifications/deskdive', params: { status: 'confirmed' } }]
       })
     ).toBeNull()
+    expect(
+      deskDiveConfirmationError({
+        structuredContent: { status: 'review_active', review_id: 'review-1' },
+        notifications: [{ method: 'notifications/deskdive', params: { status: 'confirmed' } }]
+      })
+    ).toBeNull()
+    expect(
+      mapDeskDiveToolError({
+        structuredContent: { status: 'review_active', review_id: 'review-1' }
+      }).code
+    ).toBe('confirmation_required')
     expect(
       classifyDeskDiveNotification({
         method: 'notifications/message',

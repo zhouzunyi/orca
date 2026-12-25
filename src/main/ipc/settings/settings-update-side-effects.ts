@@ -67,6 +67,7 @@ export async function applySettingsUpdateSideEffects(args: {
   sanitizedArgs: Partial<GlobalSettings>
   before: GlobalSettings
   result: GlobalSettings
+  providerSettingsValidated?: boolean
 }): Promise<void> {
   const { store, sanitizedArgs, before, result } = args
 
@@ -181,17 +182,20 @@ export async function applySettingsUpdateSideEffects(args: {
     rebuildAppMenu()
   }
   if ('computerUseProvider' in sanitizedArgs || 'deskdiveExecutablePath' in sanitizedArgs) {
-    const { reconcileComputerProviderSettingsAfterWrite } =
-      await import('../../computer/computer-provider-service')
-    await reconcileComputerProviderSettingsAfterWrite({
-      store: {
-        getSettings: () => store.getSettings(),
-        updateSettings: (patch) => {
-          store.updateSettings(patch, { notifyListeners: true })
-        }
-      },
-      before
-    })
+    const providerService = await import('../../computer/computer-provider-service')
+    if (args.providerSettingsValidated) {
+      providerService.syncComputerProviderConfig()
+    } else {
+      await providerService.reconcileComputerProviderSettingsAfterWrite({
+        store: {
+          getSettings: () => store.getSettings(),
+          updateSettings: (patch) => {
+            store.updateSettings(patch, { notifyListeners: true })
+          }
+        },
+        before
+      })
+    }
   }
 
   // Emit only allowlisted keys without raw values; new value kinds require matching schema support.

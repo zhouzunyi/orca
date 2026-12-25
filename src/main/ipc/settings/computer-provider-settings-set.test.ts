@@ -65,10 +65,21 @@ it('rejects invalid provider settings from the local settings IPC path before pe
   probeState.version = '0.4.2'
   probeState.verifiedVersion = true
   probeState.message = 'DeskDive v0.4.2 is ready.'
-  const { sanitizedArgs } = await handleSettingsSet(store, undefined, event, {
-    computerUseProvider: 'deskdive',
-    deskdiveExecutablePath: 'C:\\DeskDive\\deskdive.exe'
-  })
+  const applySideEffects = vi.fn(async () => {})
+  const { sanitizedArgs } = await handleSettingsSet(
+    store,
+    undefined,
+    event,
+    {
+      computerUseProvider: 'deskdive',
+      deskdiveExecutablePath: 'C:\\DeskDive\\deskdive.exe'
+    },
+    undefined,
+    { applySideEffects }
+  )
+  expect(applySideEffects).toHaveBeenCalledWith(
+    expect.objectContaining({ providerSettingsValidated: true })
+  )
   expect(sanitizedArgs).toMatchObject({
     computerUseProvider: 'deskdive',
     deskdiveExecutablePath: 'C:\\DeskDive\\deskdive.exe'

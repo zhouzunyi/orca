@@ -28,7 +28,8 @@ import {
 import {
   DEFAULT_SIDECAR_SHUTDOWN_GRACE_MS,
   drainQueueThenShutdown,
-  shutdownComputerSidecarChild
+  scheduleSidecarIdleShutdown,
+  shutdownSidecar
 } from './computer-sidecar-shutdown'
 
 export {
@@ -52,6 +53,7 @@ export class ComputerSidecarProcess {
   private queueTail: Promise<void> | null = null
   private queueGeneration = 0
   private accepting = true
+  private shutdownPromise: Promise<void> | null = null
   /** True while a desktop Bun child has not answered yet, so Electron can still take over from it. */
   private unprovenBunChild = false
   private avoidDesktopBunRuntime = false
@@ -174,26 +176,25 @@ export class ComputerSidecarProcess {
     )
   }
 
-  async shutdown(timeoutMs = DEFAULT_SIDECAR_SHUTDOWN_GRACE_MS): Promise<void> {
+  shutdown(timeoutMs = DEFAULT_SIDECAR_SHUTDOWN_GRACE_MS): Promise<void> {
+    if (this.shutdownPromise) {
+      return this.shutdownPromise
+    }
     this.accepting = false
     this.clearIdleTimer()
     const child = this.child
-    if (!child) {
-      await this.descendants.cleanup()
-      return
-    }
     this.child = null
-    this.queueGeneration++
-    this.cleanupActiveChildListeners()
-    rejectAllSidecarPending(
-      this.pending,
-      new RuntimeClientError('accessibility_error', 'computer sidecar shut down')
-    )
-    try {
-      await shutdownComputerSidecarChild(child, { nextId: this.nextId++, graceMs: timeoutMs })
-    } finally {
-      await this.descendants.cleanup()
+    if (child) {
+      this.queueGeneration++
+      this.cleanupActiveChildListeners()
+      rejectAllSidecarPending(
+        this.pending,
+        new RuntimeClientError('accessibility_error', 'computer sidecar shut down')
+      )
     }
+    const cleanup = (): Promise<void> => this.descendants.cleanup()
+    this.shutdownPromise = shutdownSidecar(child, this.nextId++, timeoutMs, cleanup)
+    return this.shutdownPromise
   }
 
   private async ensureStarted(): Promise<ChildProcess> {
@@ -287,7 +288,6 @@ export class ComputerSidecarProcess {
       return
     }
     this.cleanupActiveChildListeners()
-    // Restart on the next request after an active transport failure.
     this.failActiveChild(child, new RuntimeClientError('accessibility_error', error.message))
   }
 
@@ -317,15 +317,13 @@ export class ComputerSidecarProcess {
 
   private scheduleIdleShutdown(): void {
     this.clearIdleTimer()
-    if (!this.child || this.pending.size > 0 || this.queueTail !== null) {
-      return
-    }
-    this.idleTimer = setTimeout(() => {
-      this.idleTimer = null
-      if (this.child && this.pending.size === 0 && this.queueTail === null) {
+    this.idleTimer = scheduleSidecarIdleShutdown({
+      timeoutMs: IDLE_SHUTDOWN_MS,
+      isIdle: () => this.child !== null && this.pending.size === 0 && this.queueTail === null,
+      onElapsed: () => {
+        this.idleTimer = null
         void this.shutdown()
       }
-    }, IDLE_SHUTDOWN_MS)
-    this.idleTimer.unref()
+    })
   }
 }
