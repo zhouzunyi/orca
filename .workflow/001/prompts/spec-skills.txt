@@ -1,6 +1,6 @@
 001 G2 spec 实际应用的政策/技能与版本记录
-生成日期：2026-12-25（同日按 owner 偏好展示体重排 spec.md：首句加粗结论、支撑点逐行）
-仓库基线：feat/001-deskdive-optional，HEAD 9c3220b2b255296e1a89a5d078e662793bf3276e（spec 可读性重排提交；压缩提交 697c808896960eaaef906794138116965552cee5；初次提交 fc18c6f0adbc6f1265faa651622ffb9abe6fef1c；intent 已接受提交 853e93165bf921ccda7ede68b14916565456cc15；基于 origin/main 68c8190c）
+生成日期：2026-12-25（同日按分号换行规则重排 spec.md：分号并列短句逐句一行）
+仓库基线：feat/001-deskdive-optional，HEAD 30786f38cd67f9a2fd65fff780989803b5e2e925（spec 展示体重排提交；可读性重排提交 9c3220b2b255296e1a89a5d078e662793bf3276e；压缩提交 697c808896960eaaef906794138116965552cee5；初次提交 fc18c6f0adbc6f1265faa651622ffb9abe6fef1c；intent 已接受提交 853e93165bf921ccda7ede68b14916565456cc15；基于 origin/main 68c8190c）
 说明：本次没有使用仓库外的组织品牌/UX/安全技能；以下为实际阅读并应用的仓库政策、约定、参考文档/代码及 Bot 模板版本。所有路径相对于需求 worktree，除 workflow-kit 与 Bot 技能文件注明绝对路径。
 
 一、仓库政策与规范
@@ -61,8 +61,8 @@
 
 四、Bot 技能/模板与流程文件版本
 - C:\Users\57779\.orca\bots\bot\skills\dev-workflow\references\spec-template.md
-  sha256：fc5b3531e1a2dd4490d04a3bb4078adf6c0c207adbeb91a30fe50243baba1d52（经实际重新计算一致）
-  应用：最新展示体 spec 模板（官方五段结构；独立条目首句加粗作结论，支撑点逐行缩进并以行尾两个空格硬换行；需求 R1–R10、设计 3–6 条短点、约束表用完整短句、关注点 2–3 句含建议处理与负责人；本次排版使用）。
+  sha256：47cc0bba99d466202c3f404f8cebf52871545c2dc7ccd17ef3eb0dd6b618edc0（经实际重新计算一致）
+  应用：最新展示体 spec 模板（官方五段结构；独立条目首句加粗作结论，凡以分号结尾的并列短句每句单独一行并保留分号与两个空格硬换行；需求 R1–R10、设计 3–6 条短点、约束表用完整短句、关注点 2–3 句含建议处理与负责人；本次排版使用）。
 - D:\57779\orca\workspace\workflow-kit\stages\02-spec.md
   sha256：802843fc36be2a3b9c05afb2aa2f7d80feff71da599aabe8c2841bebfaa11c55
   应用：The AI-native SDLC playbook「02 Design」中文规范、官方中文提示词与中文预填充 spec 模板（首次 spec 生成使用）。
