@@ -3734,9 +3734,6 @@
         "neverHeading_other": "Never saved for {{count}} sites"
       }
     },
-    "computerUseProvider": {
-      "installedVersion": "{{path}} ? v{{version}}"
-    },
     "deleteAccount": {
       "confirmEmailLabel": "Type <email>{{email}}</email> to confirm",
       "dialogDescription": "This permanently deletes your Orca account (<email>{{email}}</email>) and its cloud data. You can’t undo it.",
