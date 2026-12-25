@@ -15,6 +15,7 @@
 - **`src/shared/rpc-contract/rpc-params-catalog.generated.ts`：** 由 `pnpm generate:rpc-params-catalog` 同步新 RPC 参数目录。
 - **`src/shared/settings/global-settings-types.ts` 或 `src/shared/settings/global-settings-base.ts`、`src/shared/settings/default-global-settings.ts`：** 新增 `computerUseProvider` 与 `deskdiveExecutablePath` 及默认值 `auto` 与空路径。
 - **`src/shared/settings/host-owned-settings.ts`：** 将两个 provider 字段纳入主机级设置、默认回退、`PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS` 与 `HOST_OWNED_SETTING_UPDATE_SHAPE`，使远程主机按目标主机保存且只有桌面用户可改。
+- **`src/shared/settings/host-owned-settings-fallbacks.ts`（新增）：** 拆出 host-owned 设置默认值表，保持 `host-owned-settings.ts` 在仓库行数上限内。
 - **`src/shared/rpc-contract/client-ui/client-settings-params.ts`：** 沿用 host-owned 更新 schema 校验新字段并拒绝非法值。
 - **`src/shared/settings/settings-file/portable-settings.ts`：** 不把 provider 选择或 DeskDive 安装路径加入 `PORTABLE_SETTING_CHECKS`，保持路径不进入可携带 `settings.json`。
 - **`src/shared/settings/host-owned-settings.test.ts`：** 补充 host-only、仅桌面可写、严格 schema 与不可携带设置的断言。
@@ -29,11 +30,13 @@
 - **`src/main/computer/deskdive/deskdive-mcp-client.ts`（新增）：** 用 `@orca/process-host` 直接启动已登记路径的 exe，不经 shell，处理 JSON-RPC stdio initialize、tools/list、tools/call、串行队列、请求超时、stderr 诊断、Confirm 状态、会话恢复与进程树清理。
 - **`src/main/computer/deskdive/deskdive-mapping.ts`（新增）：** 按只读实测 schema 映射动作与 session 工具结果，维护规范错误码映射且不编造元素树、元素索引或动作结果。
 - **`src/main/computer/deskdive/deskdive-observation.ts`（新增）：** 拆出静态能力矩阵、观察结果解析、截图提取与标准快照构造，避免单文件超过仓库 max-lines 限制。
+- **`src/main/computer/deskdive/deskdive-mcp-types.ts`（新增）：** 拆出 MCP 类型、类型守卫、工具错误映射与 JSON-RPC 错误映射，保持 MCP 客户端文件在行数上限内。
 - **`src/main/computer/deskdive/deskdive-probe.ts`（新增）：** 主进程无 shell 直接探测版本是否为 v0.4.2、`doctor --json` 与 MCP initialize/tools 清单，设置超时并限制日志不记录桌面内容、敏感输入或完整环境变量。
 - **`src/main/computer/computer-provider-service.ts`（新增）：** 统一编排主机 provider 配置读取与校验、一键下载安装、检测更新、探测、设置写入、团队策略与 sidecar 重置，并向 IPC/RPC 返回状态。
 - **`src/main/computer/computer-sidecar.ts`：** 读取主进程传入的 provider 配置快照并通过注册表解析，保留现有方法分发、串行队列、tree diff 与 shutdown 行为。
 - **`src/main/computer/sidecar-transport/computer-sidecar-launch.ts`：** 通过环境变量或初始化载荷传 provider 配置快照，不拼接命令字符串，不向渲染进程暴露任意参数。
 - **`src/main/computer/sidecar-transport/computer-sidecar-process.ts`：** 支持按配置快照启动与配置变化时重建 sidecar，保留空闲回收、超时与 Bun 回退逻辑。
+- **`src/main/computer/sidecar-transport/computer-sidecar-process-types.ts`（新增）：** 拆出侧车方法、请求、响应与缺失提示类型，保持 `computer-sidecar-process.ts` 在仓库行数上限内。
 - **`src/main/computer/sidecar-transport/sidecar-client.ts`：** 新增配置同步、重置、状态与探测入口，保持 `assertTeamAllowsComputerUse`、粘贴校验与动作验证归一化在最外层。
 - **`src/main/computer/computer-team-policy.ts`：** 沿用 `assertTeamAllowsComputerUse` 门禁并覆盖 provider 状态、探测、下载安装、启用与执行。
 - **`src/main/computer/action-contracts/computer-provider-action-validation.ts` 与 `computer-blocked-key-combos.ts`：** 保持共享参数校验、快捷键拦截与粘贴校验在 provider 调用前执行。

@@ -16,6 +16,7 @@ import { startComputerSidecarChild } from './computer-sidecar-launch'
 import { resolveComputerSidecarRuntime } from './computer-sidecar-runtime-exec'
 import {
   computerSidecarMissingMessage,
+  scheduleDrainShutdown,
   type ComputerSidecarMethod,
   type ComputerSidecarRequest,
   type ComputerSidecarResponse
@@ -147,6 +148,10 @@ export class ComputerSidecarProcess {
         reject(wrapped)
       })
     })
+  }
+
+  drainAndShutdown(timeoutMs = 5_000): void {
+    scheduleDrainShutdown(this.queueTail, () => this.shutdown(), timeoutMs)
   }
 
   shutdown(): void {

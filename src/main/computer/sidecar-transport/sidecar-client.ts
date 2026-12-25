@@ -38,7 +38,9 @@ export function setComputerProviderConfig(config: ComputerProviderConfig): void 
   if (previous === next) {
     return
   }
-  resetComputerSidecar()
+  const previousSidecar = sidecar
+  sidecar = null
+  previousSidecar?.drainAndShutdown()
 }
 
 export function resetComputerSidecar(): void {
