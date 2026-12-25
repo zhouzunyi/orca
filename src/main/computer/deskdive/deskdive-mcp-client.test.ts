@@ -2,12 +2,19 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-const { spawnProcess, forceTerminateProcessTree } = vi.hoisted(() => ({
+const { spawnProcess, forceTerminateProcessTree, runProcess } = vi.hoisted(() => ({
   spawnProcess: vi.fn(),
-  forceTerminateProcessTree: vi.fn(async () => true)
+  forceTerminateProcessTree: vi.fn(async () => true),
+  runProcess: vi.fn(async () => ({
+    code: 0,
+    signal: null,
+    stdout: '',
+    stderr: '',
+    timedOut: false
+  }))
 }))
 
-vi.mock('@orca/process-host', () => ({ spawnProcess }))
+vi.mock('@orca/process-host', () => ({ spawnProcess, runProcess }))
 vi.mock('@orca/process-host/process-tree-termination', () => ({ forceTerminateProcessTree }))
 
 import { DeskDiveMcpClient } from './deskdive-mcp-client'
@@ -148,10 +155,82 @@ describe('DeskDiveMcpClient process cleanup and notifications', () => {
           method: 'notifications/message',
           params: { event: 'confirmation_pending', review_id: 'review-1' }
         })
+      }
+    })
+    spawnProcess.mockImplementation(() => child)
+    const client = new DeskDiveMcpClient('C:\\DeskDive\\deskdive.exe', 1000)
+    await client.connect()
+
+    await expect(client.callTool('desktop_act', {})).rejects.toMatchObject({
+      code: 'confirmation_required'
+    })
+  })
+
+  it('settles denied confirmation notifications early and allows resolved notifications to continue', async () => {
+    let mode: 'denied' | 'resolved' = 'denied'
+    const child = fakeMcpChild((request) => {
+      if (request.method === 'initialize') {
         send(child, {
           jsonrpc: '2.0',
           id: request.id,
-          result: { isError: true, content: [] }
+          result: { serverInfo: { name: 'deskdive', version: '0.4.2' } }
+        })
+      }
+      if (request.method === 'tools/call') {
+        if (mode === 'denied') {
+          send(child, {
+            jsonrpc: '2.0',
+            method: 'notifications/message',
+            params: { status: 'confirmation_denied', review_id: 'review-1' }
+          })
+          return
+        }
+        send(child, {
+          jsonrpc: '2.0',
+          method: 'notifications/message',
+          params: { status: 'confirmed', review_id: 'review-1' }
+        })
+        send(child, {
+          jsonrpc: '2.0',
+          id: request.id,
+          result: {
+            content: [],
+            structuredContent: { status: 'completed', review_id: 'review-1' }
+          }
+        })
+      }
+    })
+    spawnProcess.mockImplementation(() => child)
+    const client = new DeskDiveMcpClient('C:\\DeskDive\\deskdive.exe', 1000)
+    await client.connect()
+
+    await expect(client.callTool('desktop_act', {})).rejects.toMatchObject({
+      code: 'confirmation_denied'
+    })
+    mode = 'resolved'
+    await expect(client.callTool('desktop_act', {})).resolves.toMatchObject({
+      structuredContent: { status: 'completed' }
+    })
+  })
+
+  it('maps non-error success results with waiting confirmation fields instead of returning success', async () => {
+    let status = 'awaiting_confirmation'
+    const child = fakeMcpChild((request) => {
+      if (request.method === 'initialize') {
+        send(child, {
+          jsonrpc: '2.0',
+          id: request.id,
+          result: { serverInfo: { name: 'deskdive', version: '0.4.2' } }
+        })
+      }
+      if (request.method === 'tools/call') {
+        send(child, {
+          jsonrpc: '2.0',
+          id: request.id,
+          result: {
+            content: [],
+            structuredContent: { status, review_id: 'review-1', width: 100, height: 100 }
+          }
         })
       }
     })
@@ -162,6 +241,32 @@ describe('DeskDiveMcpClient process cleanup and notifications', () => {
     await expect(client.callTool('desktop_act', {})).rejects.toMatchObject({
       code: 'confirmation_required'
     })
+    status = 'review_rejected'
+    await expect(client.callTool('desktop_act', {})).rejects.toMatchObject({
+      code: 'confirmation_denied'
+    })
+  })
+
+  it('force kills a non-responsive MCP child after a timed-out session_stop and ignored EOF', async () => {
+    const child = fakeMcpChild((request) => {
+      if (request.method === 'initialize') {
+        send(child, {
+          jsonrpc: '2.0',
+          id: request.id,
+          result: { serverInfo: { name: 'deskdive', version: '0.4.2' } }
+        })
+      }
+    })
+    spawnProcess.mockImplementation(() => child)
+    const client = new DeskDiveMcpClient('C:\\DeskDive\\deskdive.exe', 30)
+    await client.connect()
+
+    await expect(client.callTool('session_stop', {}, { timeoutMs: 10 })).rejects.toMatchObject({
+      code: 'action_timeout'
+    })
+    await client.close()
+
+    expect(forceTerminateProcessTree).toHaveBeenCalledWith(child)
   })
 })
 

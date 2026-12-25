@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { childHasExited, forceKillChildTree, waitForChildExit } from '../child-process-shutdown'
 import { COMPUTER_SIDECAR_SHUTDOWN_METHOD } from './computer-sidecar-process-types'
 
-export const DEFAULT_SIDECAR_SHUTDOWN_GRACE_MS = 5_000
+export const DEFAULT_SIDECAR_SHUTDOWN_GRACE_MS = 15_000
 
 export function drainQueueThenShutdown(
   queueTail: Promise<void> | null,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import {
+  classifyDeskDivePathInput,
   resolveDeskDiveExecutableInput,
   type ComputerProviderStatus,
   type ComputerProviderUpdateCheckResult
@@ -180,8 +181,16 @@ export function ComputerUseProviderSection(): React.JSX.Element {
               disabled={busy}
               onClick={() =>
                 void run(async () => {
+                  const raw = installDir.trim()
+                  const parsed = raw ? classifyDeskDivePathInput(raw) : null
+                  const input =
+                    parsed?.kind === 'executable'
+                      ? parsed.executablePath
+                      : parsed?.kind === 'directory'
+                        ? parsed.path
+                        : undefined
                   const result = await window.api.computerProvider.install(
-                    installDir.trim() ? { installDir: installDir.trim() } : undefined
+                    input ? { installDir: input } : undefined
                   )
                   setMessage(result.message)
                 })

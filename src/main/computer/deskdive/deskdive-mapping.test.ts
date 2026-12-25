@@ -8,11 +8,13 @@ import {
   extractDeskDiveObservation,
   type DeskDiveActionState
 } from './deskdive-mapping'
+import { extractDeskDiveSessionState, mapDeskDiveSessionStateError } from './deskdive-mcp-types'
 import {
-  extractDeskDiveSessionState,
-  mapDeskDiveSessionStateError,
+  classifyDeskDiveNotification,
+  deskDiveConfirmationError,
+  mapDeskDiveNotificationError,
   mapDeskDiveToolError
-} from './deskdive-mcp-types'
+} from './deskdive-tool-errors'
 
 const state = (): DeskDiveActionState => ({
   envelope: {
@@ -185,6 +187,65 @@ describe('DeskDive capability matrix and mapping', () => {
     )
     expect(action.action?.verification).toEqual({ state: 'unverified', reason: 'synthetic_input' })
     expect(action.action?.delivery).toBe('foreground')
+  })
+
+  it('maps confirmation fields, review ids and notification state changes on success and error results', () => {
+    expect(
+      deskDiveConfirmationError({
+        structuredContent: { status: 'awaiting_confirmation', review_id: 'review-1' }
+      })?.code
+    ).toBe('confirmation_required')
+    expect(
+      deskDiveConfirmationError({
+        structuredContent: { status: 'review_rejected', review_id: 'review-1' }
+      })?.code
+    ).toBe('confirmation_denied')
+    expect(
+      deskDiveConfirmationError({
+        structuredContent: { status: 'completed', review_id: 'review-1' }
+      })
+    ).toBeNull()
+    expect(
+      deskDiveConfirmationError({
+        structuredContent: { status: 'ready', review_id: 'review-1' }
+      })
+    ).toBeNull()
+    expect(
+      deskDiveConfirmationError({
+        content: [],
+        notifications: [{ method: 'notifications/deskdive', params: { status: 'confirmed' } }]
+      })
+    ).toBeNull()
+    expect(
+      classifyDeskDiveNotification({
+        method: 'notifications/message',
+        params: { state: 'review_active' }
+      })
+    ).toBe('required')
+    expect(
+      classifyDeskDiveNotification({
+        method: 'notifications/message',
+        params: { state: 'confirmation_denied' }
+      })
+    ).toBe('denied')
+    expect(
+      classifyDeskDiveNotification({
+        method: 'notifications/message',
+        params: { status: 'confirmed' }
+      })
+    ).toBe('resolved')
+    expect(
+      mapDeskDiveNotificationError({
+        method: 'notifications/message',
+        params: { status: 'awaiting_confirmation' }
+      })?.code
+    ).toBe('confirmation_required')
+    expect(
+      mapDeskDiveNotificationError({
+        method: 'notifications/message',
+        params: { status: 'expired', review_id: 'r' }
+      })?.code
+    ).toBe('confirmation_denied')
   })
 
   it('parses session_status/session_resume results and maps paused, review and terminated states', () => {

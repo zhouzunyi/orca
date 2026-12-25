@@ -1,7 +1,8 @@
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import {
   DESKDIVE_SUPPORTED_VERSION,
+  classifyDeskDivePathInput,
   readComputerProviderConfig,
   type ComputerDeskDiveInstallResult,
   type ComputerProviderConfig,
@@ -12,7 +13,10 @@ import {
   type ComputerProviderUpdateCheckResult
 } from '../../shared/computer/computer-provider-types'
 import { assertTeamAllowsComputerUse } from './computer-team-policy'
-import { validateComputerProviderSettingsChange } from './computer-provider-settings-policy'
+import {
+  hasComputerProviderSettingsPatch,
+  validateComputerProviderSettingsChange
+} from './computer-provider-settings-policy'
 import { RuntimeClientError } from './runtime-client-error'
 import { installDeskDive } from './deskdive/deskdive-installer'
 import { probeDeskDiveExecutable } from './deskdive/deskdive-probe'
@@ -37,6 +41,37 @@ export function currentComputerProviderConfig(): ComputerProviderConfig {
 
 export function syncComputerProviderConfig(): void {
   setComputerProviderConfig(currentComputerProviderConfig())
+}
+
+export async function reconcileComputerProviderSettingsAfterWrite(args: {
+  store: ComputerProviderStoreAdapter
+  before: Partial<ComputerProviderGlobalSettings>
+}): Promise<void> {
+  const beforeConfig = readComputerProviderConfig(args.before)
+  const currentConfig = readComputerProviderConfig(args.store.getSettings())
+  const patch = {
+    ...(currentConfig.computerUseProvider !== beforeConfig.computerUseProvider
+      ? { computerUseProvider: currentConfig.computerUseProvider }
+      : {}),
+    ...(currentConfig.deskdiveExecutablePath !== beforeConfig.deskdiveExecutablePath
+      ? { deskdiveExecutablePath: currentConfig.deskdiveExecutablePath }
+      : {})
+  }
+  if (!hasComputerProviderSettingsPatch(patch)) {
+    setComputerProviderConfig(currentConfig)
+    return
+  }
+  try {
+    await validateComputerProviderSettingsChange(beforeConfig, patch)
+    setComputerProviderConfig(currentConfig)
+  } catch (error) {
+    await args.store.updateSettings({
+      computerUseProvider: beforeConfig.computerUseProvider,
+      deskdiveExecutablePath: beforeConfig.deskdiveExecutablePath
+    })
+    setComputerProviderConfig(beforeConfig)
+    throw error
+  }
 }
 
 export function defaultDeskDiveInstallDir(): string {
@@ -140,8 +175,32 @@ export async function installComputerProvider(
       'Computer provider settings store is unavailable'
     )
   }
-  const dir = installDir?.trim() || defaultDeskDiveInstallDir()
-  const result = await installDeskDive({ installDir: dir })
+  const input = installDir?.trim() || defaultDeskDiveInstallDir()
+  const parsed = classifyDeskDivePathInput(input)
+  if (parsed.kind === 'executable') {
+    if (!isAbsolute(parsed.executablePath)) {
+      throw new RuntimeClientError('invalid_argument', 'DeskDive executable path must be absolute')
+    }
+    const probe = await probeDeskDiveExecutable(parsed.executablePath)
+    if (!probe.ok) {
+      throw new RuntimeClientError(
+        probe.version && !probe.verifiedVersion
+          ? 'provider_version_unverified'
+          : 'provider_unavailable',
+        probe.message ?? 'Existing DeskDive executable failed verification.'
+      )
+    }
+    await storeAdapter.updateSettings({ deskdiveExecutablePath: probe.executablePath })
+    syncComputerProviderConfig()
+    return {
+      installed: true,
+      executablePath: probe.executablePath,
+      version: probe.version,
+      verifiedVersion: true,
+      message: `Using existing DeskDive v${probe.version} at ${probe.executablePath}; existing files were not modified.`
+    }
+  }
+  const result = await installDeskDive({ installDir: parsed.path })
   const probe = await probeDeskDiveExecutable(result.executablePath)
   if (!probe.ok) {
     throw new RuntimeClientError(

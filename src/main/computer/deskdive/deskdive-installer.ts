@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { inflateRaw } from 'node:zlib'
 import {
@@ -13,6 +13,20 @@ import {
   selectDeskDiveAssets,
   verifySha256
 } from './deskdive-release'
+import {
+  assertInstallDirectorySafe,
+  replaceInstallDirectory,
+  validateInstallDirectory,
+  writeDeskDiveInstallMarker
+} from './deskdive-install-directory'
+
+export {
+  assertInstallDirectorySafe,
+  DESKDIVE_INSTALL_MARKER_FILENAME,
+  replaceInstallDirectory,
+  validateInstallDirectory,
+  writeDeskDiveInstallMarker
+} from './deskdive-install-directory'
 
 function inflateZipEntry(compressed: Buffer, maxOutputLength: number): Promise<Buffer> {
   return new Promise((resolveInflate, rejectInflate) => {
@@ -190,39 +204,6 @@ export async function extractZipSafely(zipBuffer: Buffer, targetDir: string): Pr
   return extracted
 }
 
-export function validateInstallDirectory(installDir: string): string {
-  if (!installDir || installDir.includes('\0') || /[\r\n]/.test(installDir)) {
-    throw new RuntimeClientError('invalid_argument', 'DeskDive install directory is required')
-  }
-  if (!isAbsolute(installDir)) {
-    throw new RuntimeClientError('invalid_argument', 'DeskDive install directory must be absolute')
-  }
-  return resolve(installDir)
-}
-
-export async function replaceInstallDirectory(
-  stagingDir: string,
-  installDir: string
-): Promise<void> {
-  const backupDir = join(dirname(installDir), `.${basename(installDir)}-backup-${process.pid}`)
-  const existing = await stat(installDir).catch(() => null)
-  if (existing) {
-    await rm(backupDir, { recursive: true, force: true }).catch(() => {})
-    await rename(installDir, backupDir)
-  }
-  try {
-    await rename(stagingDir, installDir)
-  } catch (error) {
-    if (existing) {
-      await rename(backupDir, installDir).catch(() => {})
-    }
-    throw error
-  }
-  if (existing) {
-    await rm(backupDir, { recursive: true, force: true }).catch(() => {})
-  }
-}
-
 export async function installDeskDive(options: {
   installDir: string
   platform?: NodeJS.Platform
@@ -238,6 +219,7 @@ export async function installDeskDive(options: {
     throw new RuntimeClientError('unsupported_capability', 'DeskDive is only supported on Windows')
   }
   const installDir = validateInstallDirectory(options.installDir)
+  await assertInstallDirectorySafe(installDir)
   const release = await fetchOfficialRelease(DESKDIVE_SUPPORTED_VERSION)
   const { archive, checksums } = selectDeskDiveAssets(release)
   const [archiveBuffer, checksumBuffer] = await Promise.all([
@@ -259,6 +241,7 @@ export async function installDeskDive(options: {
         'DeskDive archive did not contain deskdive.exe'
       )
     }
+    await writeDeskDiveInstallMarker(stagingDir)
     await replaceInstallDirectory(stagingDir, installDir)
     renamed = true
     const executablePath = join(installDir, DESKDIVE_EXECUTABLE_NAME)

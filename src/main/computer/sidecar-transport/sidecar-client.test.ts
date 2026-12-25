@@ -38,6 +38,19 @@ beforeEach(() => {
 })
 
 describe('computer sidecar provider transitions', () => {
+  it('shuts down and cleans the previous sidecar on reset before starting a new one', async () => {
+    const client = await import('./sidecar-client')
+    await client.callComputerSidecarCapabilities()
+    expect(instances).toHaveLength(1)
+
+    client.resetComputerSidecar()
+    const next = client.callComputerSidecarCapabilities()
+    await next
+
+    expect(instances[0]?.shutdown).toHaveBeenCalledTimes(1)
+    expect(instances).toHaveLength(2)
+  })
+
   it('queues new requests until the previous provider sidecar drains', async () => {
     const client = await import('./sidecar-client')
     await client.callComputerSidecarCapabilities()

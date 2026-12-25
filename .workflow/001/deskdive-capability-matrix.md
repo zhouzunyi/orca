@@ -27,15 +27,17 @@
 
 - 本次只读实测没有执行 `desktop_act`，因此未实际触发 StepConfirm 桌面确认弹窗，也没有拿到 Confirm 等待或拒绝的真实 JSON-RPC 响应样本。
 - schema/工具描述明确声明：`Guide blocks desktop input`；`StepConfirm and destructive actions require local confirmation`。因此适配器绝不自动批准，并把等待、拒绝、过期、取消、超时分别映射为规范错误码。
-- 映射实现优先读取结构化字段（`structuredContent` 或 JSON 文本中的 `status`/`state`/`code`/`reason`/`decision`/`verdict`/`message`、确认布尔标志、`review_id`），同时处理 MCP 通知中的确认/评审信号，最后才回退到文本模式匹配。已覆盖的等待/拒绝语义：`confirmation_required`（等待本地确认/review）、`confirmation_denied`（拒绝、取消、过期、撤回）、`action_timeout`（请求或动作超时）、`permission_denied`（Guide 模式、暂停/受保护会话）、`unsupported_capability`、`invalid_argument`、`accessibility_error`。
-- v0.4.2 的 `initialize` 只声明 `tools.listChanged: false`，没有声明日志/确认通知能力；实现会解析请求期间收到的任意 MCP 通知作为确认等待/拒绝的补充信号。若未来版本不发送结构化等待态且不发送通知，适配器会退化为文本映射，不会自动批准或继续执行。
+- 映射实现优先读取结构化字段（`structuredContent` 或 JSON 文本中的 `status`/`state`/`code`/`reason`/`decision`/`verdict`/`message`、确认布尔标志、`review_id`），同时也检查非错误成功结果中的等待/拒绝字段，处理 MCP 通知中的确认/评审/继续状态变化，最后才回退到文本模式匹配。已覆盖的等待/拒绝语义：`confirmation_required`（等待本地确认/review）、`confirmation_denied`（拒绝、取消、过期、撤回）、`action_timeout`（请求或动作超时）、`permission_denied`（Guide 模式、暂停/受保护会话）、`unsupported_capability`、`invalid_argument`、`accessibility_error`。
+- 假设（未在无桌面只读实测中触发真实 Confirm 响应）：成功结果中显式等待/确认字段映射为 `confirmation_required`，明确拒绝/过期状态映射为 `confirmation_denied`；单独出现 `review_id` 且状态不是 `ready`/`completed`/`applied`/`terminated` 等终态时按等待处理，避免遗漏等待态。若后续有真实 Confirm 样本，应以实测 schema 校正该假设。
+- v0.4.2 的 `initialize` 只声明 `tools.listChanged: false`，没有声明日志/确认通知能力；实现会解析请求期间收到的任意 MCP 通知：等待/拒绝通知会提前结束当前待处理调用并映射为 `confirmation_required`/`confirmation_denied`，confirmed/resolved/continued 通知允许调用继续等待其真实结果。若未来版本不发送结构化等待态且不发送通知，适配器会退化为文本映射，不会自动批准或继续执行。
 
 ## 会话与生命周期行为
 
 - `session_status` 在 `ensureConnected` 后实际调用，用于读取会话状态、generation/epoch、review 与 revision 计数。
 - `session_resume` 在连接后实际调用，作为只读的本地控制检查；`review*` 等待态映射为 `confirmation_required`，暂停/受保护/权限等待态映射为 `permission_denied`，`stopping`/`terminated` 映射为 `provider_unavailable`。
-- 停用、切换、sidecar 回收/退出时：先等待在途请求结束或超时，再调用 `session_stop`（3 秒超时），随后关闭 MCP 进程 stdin 并等待退出（1.5 秒）；超时后使用进程树终止工具终止整棵进程树（Windows `taskkill /T /F` 等）。sidecar 自身通过 IPC shutdown 请求优雅停止，超时后同样终止进程树。
+- 停用、切换、sidecar 回收/退出时：先等待在途请求结束或超时，再调用 `session_stop`（3 秒超时），随后关闭 MCP 进程 stdin 并等待退出（1.5 秒）；超时后使用进程树终止工具终止整棵进程树（Windows `taskkill /T /F` 等）。sidecar 自身通过 IPC shutdown 请求优雅停止，内部不再提前 race 退出，等待 provider shutdown（含进程树强杀）完成后再退出；父进程默认等待 15 秒后对 sidecar 进程树执行 `forceKillChildTree` 兜底。DeskDive MCP 子进程 PID 通过 IPC 上报父进程，reset、sidecar 意外退出和父进程超时清理都会再次清理跟踪的子进程树，避免遗留孤儿进程。
 - MCP 进程启动失败、握手失败或 `tools/list` 缺少必需工具（`desktop_observe`、`desktop_act`、`session_status`、`session_resume`、`session_stop`）时会关闭客户端并返回 `provider_unavailable`/`provider_incompatible`，不留下已启动子进程。
+- 安装目录安全：新下载只写入不存在的目录或带 `.orca-deskdive-install.json` 标记的 Orca 管理目录；已有非空目录、无标记目录或同名文件一律拒绝且不递归删除；已管理目录升级使用唯一备份名并在成功后清理，崩溃遗留的备份不会阻塞后续安装。输入已有 `deskdive.exe` 路径时只读探测并登记，不修改或删除其所在目录文件。
 
 ## 暴露给 Computer Use 契约的能力矩阵
 

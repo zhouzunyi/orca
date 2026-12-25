@@ -151,6 +151,25 @@ describe('settings.json', () => {
     ])
   })
 
+  it('ignores host-owned DeskDive provider settings written in the file', async () => {
+    writeFileSync(
+      path,
+      JSON.stringify({
+        computerUseProvider: 'deskdive',
+        deskdiveExecutablePath: 'C:\\DeskDive\\deskdive.exe',
+        theme: 'dark'
+      })
+    )
+    const { store, service } = await launch()
+
+    expect(store.getSettings().theme).toBe('dark')
+    expect(store.getSettings().computerUseProvider).toBe('auto')
+    expect(store.getSettings().deskdiveExecutablePath).toBe('')
+    expect(service.getStatus().ignoredKeys).toEqual(
+      expect.arrayContaining(['computerUseProvider', 'deskdiveExecutablePath'])
+    )
+  })
+
   it('keeps the last good value for an unusable one and leaves it in the file', async () => {
     writeFileSync(path, '{"terminalFontSize": 18, "theme": "dark"}')
     const { store, service } = await launch()

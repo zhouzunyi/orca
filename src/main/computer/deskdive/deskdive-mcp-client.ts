@@ -3,22 +3,27 @@ import { dirname } from 'node:path'
 import { spawnProcess } from '@orca/process-host'
 import { RuntimeClientError } from '../runtime-client-error'
 import { closeChildGracefully, DEFAULT_CHILD_CLOSE_GRACE_MS } from '../child-process-shutdown'
+import { reportComputerSidecarChildProcess } from '../sidecar-transport/computer-sidecar-diagnostics'
 import {
   isDeskDiveContentItem,
   isDeskDiveTool,
   mapDeskDiveRpcError,
-  mapDeskDiveToolError,
   parseDeskDiveNotification,
   type DeskDiveNotification,
   type DeskDiveTool,
   type DeskDiveToolResult
 } from './deskdive-mcp-types'
+import {
+  deskDiveConfirmationError,
+  mapDeskDiveNotificationError,
+  mapDeskDiveToolError
+} from './deskdive-tool-errors'
 
 type Pending = {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
   timer: NodeJS.Timeout
-  onNotification?: (notification: DeskDiveNotification) => void
+  onNotification?: (notification: DeskDiveNotification) => RuntimeClientError | null
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 60_000
@@ -63,6 +68,8 @@ export class DeskDiveMcpClient {
       stdio: ['pipe', 'pipe', 'pipe']
     })
     this.child = child
+    const childPid = child.pid
+    reportComputerSidecarChildProcess('spawned', childPid)
     child.stdout.setEncoding('utf8')
     child.stderr.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => this.onStdout(chunk))
@@ -71,6 +78,7 @@ export class DeskDiveMcpClient {
     })
     child.on('error', (error: Error) => this.failAll(error))
     child.on('exit', (code, signal) => {
+      reportComputerSidecarChildProcess('exited', childPid)
       if (this.child === child) {
         this.child = null
       }
@@ -135,22 +143,32 @@ export class DeskDiveMcpClient {
       'tools/call',
       { name, arguments: args },
       options.timeoutMs,
-      (notification) => notifications.push(notification)
+      (notification) => {
+        notifications.push(notification)
+        return mapDeskDiveNotificationError(notification)
+      }
     )
-    if (!isRecord(result)) {
-      return { notifications }
-    }
     const toolResult: DeskDiveToolResult = {
-      content: Array.isArray(result.content)
-        ? result.content.filter(isDeskDiveContentItem)
-        : undefined,
-      structuredContent: isRecord(result.structuredContent) ? result.structuredContent : undefined,
-      isError: result.isError === true,
-      envelope: isRecord(result.envelope) ? result.envelope : undefined,
+      ...(isRecord(result)
+        ? {
+            content: Array.isArray(result.content)
+              ? result.content.filter(isDeskDiveContentItem)
+              : undefined,
+            structuredContent: isRecord(result.structuredContent)
+              ? result.structuredContent
+              : undefined,
+            isError: result.isError === true,
+            envelope: isRecord(result.envelope) ? result.envelope : undefined
+          }
+        : {}),
       notifications
     }
     if (toolResult.isError) {
       throw mapDeskDiveToolError(toolResult)
+    }
+    const confirmation = deskDiveConfirmationError(toolResult)
+    if (confirmation) {
+      throw confirmation
     }
     return toolResult
   }
@@ -167,10 +185,12 @@ export class DeskDiveMcpClient {
       pending.reject(new RuntimeClientError('provider_unavailable', 'DeskDive MCP client closed'))
       this.pending.delete(id)
     }
+    const childPid = child.pid
     await closeChildGracefully(child, {
       graceMs: Math.min(this.requestTimeoutMs, DEFAULT_CHILD_CLOSE_GRACE_MS),
       closeInput: () => child.stdin.end()
     })
+    reportComputerSidecarChildProcess('exited', childPid)
   }
 
   private notify(method: string, params: unknown): void {
@@ -185,7 +205,7 @@ export class DeskDiveMcpClient {
     method: string,
     params: unknown,
     timeoutMs = this.requestTimeoutMs,
-    onNotification?: (notification: DeskDiveNotification) => void
+    onNotification?: (notification: DeskDiveNotification) => RuntimeClientError | null
   ): Promise<unknown> {
     const child = this.child
     if (!child || child.killed || !child.stdin.writable) {
@@ -233,8 +253,13 @@ export class DeskDiveMcpClient {
       }
       const notification = parseDeskDiveNotification(raw)
       if (notification) {
-        for (const pending of this.pending.values()) {
-          pending.onNotification?.(notification)
+        for (const [pendingId, pending] of this.pending) {
+          const earlyError = pending.onNotification?.(notification)
+          if (earlyError) {
+            clearTimeout(pending.timer)
+            this.pending.delete(pendingId)
+            pending.reject(earlyError)
+          }
         }
         continue
       }

@@ -110,4 +110,23 @@ describe('DeskDiveProviderClient lifecycle', () => {
     )
     expect(client.close).toHaveBeenCalledTimes(1)
   })
+
+  it('still closes the MCP client when session_stop times out', async () => {
+    setPlatform('win32')
+    const client = fakeClient()
+    const callTool = vi.mocked(client.callTool)
+    const original = callTool.getMockImplementation()
+    callTool.mockImplementation(async (name: string) => {
+      if (name === 'session_stop') {
+        throw Object.assign(new Error('stop timed out'), { code: 'action_timeout' })
+      }
+      return original ? original(name, {}, {}) : {}
+    })
+    const provider = new DeskDiveProviderClient('C:\\DeskDive\\deskdive.exe', client)
+    await provider.capabilities()
+
+    await provider.shutdown()
+
+    expect(client.close).toHaveBeenCalledTimes(1)
+  })
 })

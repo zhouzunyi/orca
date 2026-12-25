@@ -1,5 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
+import { runProcess } from '@orca/process-host'
 import { forceTerminateProcessTree } from '@orca/process-host/process-tree-termination'
+import { windowsSystem32Binary } from '@orca/process-host/windows-system-binary'
 
 export const DEFAULT_CHILD_CLOSE_GRACE_MS = 1_500
 
@@ -45,6 +47,34 @@ export async function forceKillChildTree(child: ChildProcess): Promise<void> {
       // Ignore a process that already exited.
     }
   }
+}
+
+export async function forceTerminatePidTree(pid: number): Promise<void> {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return
+  }
+  if (process.platform === 'win32') {
+    await runProcess({
+      program: windowsSystem32Binary('taskkill.exe'),
+      args: ['/pid', String(pid), '/t', '/f'],
+      timeoutMs: 5_000
+    }).catch(() => undefined)
+    return
+  }
+  try {
+    process.kill(-pid, 'SIGKILL')
+  } catch {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+export async function terminateTrackedChildPids(pids: Iterable<number>): Promise<void> {
+  const unique = [...new Set(pids)]
+  await Promise.allSettled(unique.map((pid) => forceTerminatePidTree(pid)))
 }
 
 export async function closeChildGracefully(

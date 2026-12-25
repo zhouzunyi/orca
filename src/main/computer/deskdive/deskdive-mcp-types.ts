@@ -103,160 +103,6 @@ export function getDeskDiveStructured(result: DeskDiveToolResult): Record<string
   return null
 }
 
-function errorTextFromResult(result: DeskDiveToolResult): string {
-  const texts = (result.content ?? [])
-    .map((item) => (typeof item.text === 'string' ? item.text : ''))
-    .filter(Boolean)
-  return texts.join('\n')
-}
-
-function normalizeToken(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_')
-}
-
-const DENIED_TOKEN =
-  /(?:confirm|review|approval|permission).*(?:denied|rejected|cancelled|canceled|expired|withdrawn|refused)|(?:denied|rejected|cancelled|canceled|expired|withdrawn|refused).*(?:confirm|review|approval)|^(?:confirmation_)?(?:denied|rejected|cancelled|canceled|expired|withdrawn|refused)$/
-const REQUIRED_TOKEN =
-  /^(?:awaiting|pending|requires?|review|confirmation|permission).*(?:confirm|review|approval|pending)|^(?:confirm|review|approval).*(?:required|pending|needed|unavailable)|^permission_pending$/
-const TIMEOUT_TOKEN = /^(?:action_)?timeout$|^timed_out$/
-const UNSUPPORTED_TOKEN =
-  /^(?:unsupported|not_supported|unsupported_capability|unsupported_action)$/
-const GUIDE_TOKEN =
-  /^(?:guide|guide_mode|protected_paused|paused|permission_denied|agent_permission_active|permission_active)$/
-const INVALID_TOKEN = /^invalid_(?:argument|request|action|input)$/
-
-const DENIED_TEXT =
-  /(?:confirmation|review|approval)\s+(?:was\s+)?(?:denied|rejected|cancelled|canceled|expired|withdrawn|refused)|confirmation\s+(?:expired|cancelled|canceled)|review\s+(?:rejected|denied|expired|cancelled|canceled)|action\s+(?:was\s+)?cancelled before confirmation|rejected desktop tool call|review rejected/i
-const REQUIRED_TEXT =
-  /awaiting confirmation|requires?\s+(?:local\s+)?(?:confirmation|review|approval)|confirmation\s+(?:required|pending|needed)|step_?confirm|confirmation.*unavailable|unavailable on the active overlay/i
-const TIMEOUT_TEXT = /timed out|timeout/i
-const UNSUPPORTED_TEXT = /unsupported/i
-const GUIDE_TEXT =
-  /guide\b|desktop input disabled|paused after|session is currently (?:paused|protected_paused)/i
-
-function collectStructuredTokens(
-  value: unknown,
-  tokens: string[],
-  review: { hasReviewId: boolean; requiredFlag: boolean },
-  depth = 0
-): void {
-  if (depth > 3 || !isRecord(value)) {
-    return
-  }
-  for (const [key, entry] of Object.entries(value)) {
-    const normalizedKey = normalizeToken(key)
-    if (normalizedKey === 'review_id' && (typeof entry === 'string' || typeof entry === 'number')) {
-      review.hasReviewId = true
-    }
-    if (
-      entry === true &&
-      (normalizedKey.includes('confirm') || normalizedKey.includes('review')) &&
-      (normalizedKey.includes('required') ||
-        normalizedKey.includes('pending') ||
-        normalizedKey.includes('awaiting'))
-    ) {
-      review.requiredFlag = true
-    }
-    if (
-      typeof entry === 'string' &&
-      (/(?:status|state|code|reason|decision|verdict|kind|message)$/.test(normalizedKey) ||
-        normalizedKey.includes('confirm') ||
-        normalizedKey.includes('review'))
-    ) {
-      tokens.push(normalizeToken(entry))
-    }
-    if (isRecord(entry)) {
-      collectStructuredTokens(entry, tokens, review, depth + 1)
-    }
-  }
-}
-
-function notificationSignals(result: DeskDiveToolResult): { denied: boolean; required: boolean } {
-  let denied = false
-  let required = false
-  for (const notification of result.notifications ?? []) {
-    const text = `${notification.method} ${JSON.stringify(notification.params ?? {})}`.toLowerCase()
-    if (!/confirm|review|approval|awaiting/.test(text)) {
-      continue
-    }
-    if (/denied|rejected|cancelled|canceled|expired|withdrawn|refused/.test(text)) {
-      denied = true
-    } else if (/pending|awaiting|required|active|requested/.test(text)) {
-      required = true
-    }
-  }
-  return { denied, required }
-}
-
-function errorMessage(
-  result: DeskDiveToolResult,
-  structured: Record<string, unknown> | null
-): string {
-  const text = errorTextFromResult(result)
-  if (text) {
-    return text
-  }
-  const message = structured?.message ?? structured?.error_message
-  return typeof message === 'string' && message ? message : ''
-}
-
-export function mapDeskDiveToolError(result: DeskDiveToolResult): RuntimeClientError {
-  const structured = getDeskDiveStructured(result)
-  const tokens: string[] = []
-  const review = { hasReviewId: false, requiredFlag: false }
-  if (structured) {
-    collectStructuredTokens(structured, tokens, review)
-  }
-  const text = errorMessage(result, structured)
-  const lowerText = text.toLowerCase()
-  const notifications = notificationSignals(result)
-
-  const structuredDenied = tokens.some((token) => DENIED_TOKEN.test(token)) || notifications.denied
-  const textDenied = DENIED_TEXT.test(lowerText)
-  if (structuredDenied || textDenied) {
-    return new RuntimeClientError(
-      'confirmation_denied',
-      text || 'DeskDive confirmation was denied or expired'
-    )
-  }
-  const structuredRequired =
-    review.requiredFlag ||
-    review.hasReviewId ||
-    tokens.some((token) => REQUIRED_TOKEN.test(token)) ||
-    notifications.required
-  if (structuredRequired || REQUIRED_TEXT.test(lowerText)) {
-    return new RuntimeClientError(
-      'confirmation_required',
-      text || 'DeskDive requires local confirmation before this action'
-    )
-  }
-  if (tokens.some((token) => TIMEOUT_TOKEN.test(token)) || TIMEOUT_TEXT.test(lowerText)) {
-    return new RuntimeClientError('action_timeout', text || 'DeskDive action timed out')
-  }
-  if (tokens.some((token) => UNSUPPORTED_TOKEN.test(token)) || UNSUPPORTED_TEXT.test(lowerText)) {
-    return new RuntimeClientError(
-      'unsupported_capability',
-      text || 'DeskDive does not support this action'
-    )
-  }
-  if (tokens.some((token) => GUIDE_TOKEN.test(token)) || GUIDE_TEXT.test(lowerText)) {
-    return new RuntimeClientError(
-      'permission_denied',
-      text || 'DeskDive desktop input is paused or blocked by guide mode'
-    )
-  }
-  if (tokens.some((token) => INVALID_TOKEN.test(token))) {
-    return new RuntimeClientError(
-      'invalid_argument',
-      text || 'DeskDive rejected the action arguments'
-    )
-  }
-  return new RuntimeClientError('accessibility_error', text || 'DeskDive tool call failed')
-}
-
 export function mapDeskDiveRpcError(error: {
   code?: number
   message?: string
@@ -294,10 +140,17 @@ export function extractDeskDiveSessionState(result: DeskDiveToolResult): DeskDiv
   }
 }
 
+function normalizeStateToken(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_')
+}
+
 export function mapDeskDiveSessionStateError(
   state: DeskDiveSessionState
 ): RuntimeClientError | null {
-  const token = state.state ? normalizeToken(state.state) : ''
+  const token = state.state ? normalizeStateToken(state.state) : ''
   if (!token || ['ready', 'idle', 'active', 'running', 'listening'].includes(token)) {
     return null
   }

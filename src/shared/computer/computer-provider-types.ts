@@ -132,13 +132,27 @@ export function parseComputerProviderConfigEnv(raw: string | undefined): Compute
   }
 }
 
+export type DeskDivePathInput =
+  | { kind: 'executable'; executablePath: string }
+  | { kind: 'directory'; path: string }
+
+export function classifyDeskDivePathInput(value: string): DeskDivePathInput {
+  const trimmed = value.trim()
+  const lastSegment = trimmed.split(/[\\/]/).pop() ?? ''
+  if (/\.exe$/i.test(lastSegment)) {
+    return { kind: 'executable', executablePath: trimmed }
+  }
+  return { kind: 'directory', path: trimmed }
+}
+
 export function resolveDeskDiveExecutableInput(value: string): string {
   const trimmed = value.trim()
   if (!trimmed) {
     return ''
   }
-  if (/\.[A-Za-z0-9]+$/.test(trimmed)) {
-    return trimmed
+  const input = classifyDeskDivePathInput(trimmed)
+  if (input.kind === 'executable') {
+    return input.executablePath
   }
   const separator = trimmed.includes('/') && !trimmed.includes('\\') ? '/' : '\\'
   return `${trimmed.replace(/[\\/]+$/, '')}${separator}${DESKDIVE_EXECUTABLE_NAME}`

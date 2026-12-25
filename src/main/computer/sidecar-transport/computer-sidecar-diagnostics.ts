@@ -4,7 +4,14 @@ export type ComputerSidecarDiagnostic = {
   message: string
 }
 
+export type ComputerSidecarChildProcessMessage = {
+  kind: 'computer-sidecar-child-process'
+  action: 'spawned' | 'exited'
+  pid: number
+}
+
 const DIAGNOSTIC_KIND = 'computer-sidecar-diagnostic'
+const CHILD_PROCESS_KIND = 'computer-sidecar-child-process'
 
 export function isComputerSidecarDiagnostic(
   message: unknown
@@ -14,6 +21,40 @@ export function isComputerSidecarDiagnostic(
   }
   const record = message as Record<string, unknown>
   return record.kind === DIAGNOSTIC_KIND && typeof record.message === 'string'
+}
+
+export function isComputerSidecarChildProcessMessage(
+  message: unknown
+): message is ComputerSidecarChildProcessMessage {
+  if (!message || typeof message !== 'object') {
+    return false
+  }
+  const record = message as Record<string, unknown>
+  return (
+    record.kind === CHILD_PROCESS_KIND &&
+    (record.action === 'spawned' || record.action === 'exited') &&
+    typeof record.pid === 'number' &&
+    Number.isInteger(record.pid) &&
+    record.pid > 0
+  )
+}
+
+export function reportComputerSidecarChildProcess(
+  action: ComputerSidecarChildProcessMessage['action'],
+  pid: number | undefined
+): void {
+  if (!pid || !process.send) {
+    return
+  }
+  try {
+    process.send({
+      kind: CHILD_PROCESS_KIND,
+      action,
+      pid
+    } satisfies ComputerSidecarChildProcessMessage)
+  } catch {
+    // The parent is already gone; its cleanup no longer needs updates.
+  }
 }
 
 export function reportComputerDiagnostic(message: string): void {

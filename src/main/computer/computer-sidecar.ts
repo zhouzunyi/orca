@@ -16,7 +16,6 @@ type SidecarRequest = {
   params?: Record<string, unknown>
 }
 
-const SHUTDOWN_TIMEOUT_MS = 4_500
 let shutdownPromise: Promise<void> | null = null
 
 // Handle IPC disconnect too: Windows SIGTERM does not run JavaScript signal handlers.
@@ -174,13 +173,7 @@ function errorToResponse(error: unknown): { code: string; message: string } {
 
 function shutdownProviders(): Promise<void> {
   if (!shutdownPromise) {
-    shutdownPromise = Promise.race([
-      shutdownComputerProviders().catch(() => {}),
-      new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, SHUTDOWN_TIMEOUT_MS)
-        timer.unref?.()
-      })
-    ])
+    shutdownPromise = shutdownComputerProviders().catch(() => {})
   }
   return shutdownPromise
 }

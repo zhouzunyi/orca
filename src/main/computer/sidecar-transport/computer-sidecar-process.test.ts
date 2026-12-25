@@ -2,14 +2,23 @@ import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { forkProcess, spawnProcess, forceTerminateProcessTree, runtime } = vi.hoisted(() => ({
-  forkProcess: vi.fn(),
-  spawnProcess: vi.fn(),
-  forceTerminateProcessTree: vi.fn(async () => true),
-  runtime: { path: '', isPackaged: true }
-}))
+const { forkProcess, spawnProcess, forceTerminateProcessTree, runProcess, runtime } = vi.hoisted(
+  () => ({
+    forkProcess: vi.fn(),
+    spawnProcess: vi.fn(),
+    forceTerminateProcessTree: vi.fn(async () => true),
+    runProcess: vi.fn(async () => ({
+      code: 0,
+      signal: null,
+      stdout: '',
+      stderr: '',
+      timedOut: false
+    })),
+    runtime: { path: '', isPackaged: true }
+  })
+)
 
-vi.mock('@orca/process-host', () => ({ spawnProcess }))
+vi.mock('@orca/process-host', () => ({ spawnProcess, runProcess }))
 vi.mock('@orca/process-host/fork-process', () => ({ forkProcess }))
 vi.mock('@orca/process-host/process-tree-termination', () => ({ forceTerminateProcessTree }))
 vi.mock('node:fs/promises', () => ({ access: vi.fn(async () => undefined) }))
@@ -247,5 +256,78 @@ describe('ComputerSidecarProcess runtime selection', () => {
     await sidecar.shutdown(10)
 
     expect(forceTerminateProcessTree).toHaveBeenCalledWith(child)
+  })
+
+  it('kills tracked provider descendants when the sidecar exits unexpectedly', async () => {
+    setPlatform('win32')
+    const child = answeringChild()
+    spawnProcess.mockImplementation(() => child)
+    sidecar = new ComputerSidecarProcess(ENTRY_PATH)
+    await sidecar.call('capabilities', {})
+    child.emit('message', {
+      kind: 'computer-sidecar-child-process',
+      action: 'spawned',
+      pid: 4242
+    })
+
+    child.exitCode = 1
+    child.emit('exit', 1, null)
+
+    await vi.waitFor(() => {
+      expect(runProcess).toHaveBeenCalledWith(
+        expect.objectContaining({ args: ['/pid', '4242', '/t', '/f'] })
+      )
+    })
+  })
+
+  it('kills tracked descendants on timeout or graceful sidecar exit when unregister was missed', async () => {
+    setPlatform('win32')
+    const gracefulChild = answeringChild()
+    spawnProcess.mockImplementation(() => gracefulChild)
+    sidecar = new ComputerSidecarProcess(ENTRY_PATH)
+    await sidecar.call('capabilities', {})
+    gracefulChild.emit('message', {
+      kind: 'computer-sidecar-child-process',
+      action: 'spawned',
+      pid: 5151
+    })
+
+    await sidecar.shutdown(50)
+
+    expect(runProcess).toHaveBeenCalledWith(
+      expect.objectContaining({ args: ['/pid', '5151', '/t', '/f'] })
+    )
+    expect(forceTerminateProcessTree).not.toHaveBeenCalled()
+
+    runProcess.mockClear()
+    const stuckChild = answeringChild(undefined, { ignoreShutdown: true })
+    spawnProcess.mockImplementation(() => stuckChild)
+    sidecar = new ComputerSidecarProcess(ENTRY_PATH)
+    await sidecar.call('capabilities', {})
+    stuckChild.emit('message', {
+      kind: 'computer-sidecar-child-process',
+      action: 'spawned',
+      pid: 6161
+    })
+
+    await sidecar.shutdown(10)
+
+    expect(forceTerminateProcessTree).toHaveBeenCalledWith(stuckChild)
+    expect(runProcess).toHaveBeenCalledWith(
+      expect.objectContaining({ args: ['/pid', '6161', '/t', '/f'] })
+    )
+  })
+
+  it('rejects calls after shutdown and never respawns the old sidecar provider', async () => {
+    setPlatform('win32')
+    const child = answeringChild()
+    spawnProcess.mockImplementation(() => child)
+    sidecar = new ComputerSidecarProcess(ENTRY_PATH)
+    await sidecar.call('capabilities', {})
+    expect(spawnProcess).toHaveBeenCalledTimes(1)
+
+    await sidecar.shutdown(50)
+    await expect(sidecar.call('capabilities', {})).rejects.toThrow(/shutting down/)
+    expect(spawnProcess).toHaveBeenCalledTimes(1)
   })
 })

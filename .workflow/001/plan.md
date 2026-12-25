@@ -25,7 +25,7 @@
 - **`src/main/computer/macos-native/macos-native-provider-client.ts` 与 `macos-native-provider-availability.ts`：** 让现有原生客户端实现统一接口并由描述符调用现有可用性判断。
 - **`src/main/computer/desktop-script/desktop-script-provider-client.ts` 与 `desktop-script-provider-layout.ts`：** 让现有 Win/Linux desktop-script 客户端实现统一接口并由描述符调用现有路径判断。
 - **`src/main/computer/deskdive/deskdive-release.ts`（新增）：** 发现 DeskDive 官方 GitHub Release 的 Windows 便携包资产 `deskdive-x86_64-pc-windows-msvc.zip`，解析 `SHA256SUMS`，锁定已验证的 v0.4.2 并实现只检查提示的更新查询。
-- **`src/main/computer/deskdive/deskdive-installer.ts`（新增）：** 实现一键下载、校验 `SHA256SUMS` 与 SHA-256、受限安全解压到宿主用户确认的本地路径并原子登记，拒绝未验证版本且不捆绑进 Orca 安装包（仓库没有现成 zip 依赖，内置受限 zip 解析并拒绝路径穿越与超限解压）。
+- **`src/main/computer/deskdive/deskdive-installer.ts`（新增）：** 实现一键下载、校验 `SHA256SUMS` 与 SHA-256、受限安全解压到宿主用户确认的本地路径并受控 staging/备份替换登记（不递归删除未管理目录），拒绝未验证版本且不捆绑进 Orca 安装包（仓库没有现成 zip 依赖，内置受限 zip 解析并拒绝路径穿越与超限解压）。
 - **`src/main/computer/deskdive/deskdive-provider-client.ts`（新增）：** 实现 Windows 专用 provider，将 `desktop_observe`、`desktop_act`、`session_status`、`session_resume`、`session_stop` 映射到规范契约且不公开 `overlay_annotate`。
 - **`src/main/computer/deskdive/deskdive-mcp-client.ts`（新增）：** 用 `@orca/process-host` 直接启动已登记路径的 exe，不经 shell，处理 JSON-RPC stdio initialize、tools/list、tools/call、串行队列、请求超时、stderr 诊断、Confirm 状态、会话恢复与进程树清理。
 - **`src/main/computer/deskdive/deskdive-mapping.ts`（新增）：** 按只读实测 schema 映射动作与 session 工具结果，维护规范错误码映射且不编造元素树、元素索引或动作结果。
@@ -62,7 +62,8 @@
 - **`src/main/computer/deskdive/deskdive-mapping.test.ts`（新增）：** 验证工具结果与错误码映射、能力位降级、Confirm 等待或拒绝不自动批准以及不伪造元素树或索引。
 - **`src/main/computer/sidecar-transport/computer-sidecar-process.test.ts`：** 补充配置快照传递、配置变化重建、在途结束后回收与关闭清理的侧车测试。
 - **`config/build-plugins/main-chunk-budget-guard.ts`、`config/electron-builder.config.cjs`、`config/scripts/orcad-distribution/server-bundle/orcad-entry-build.mjs`、`src/shared/remote-runtime/orcad-distribution/orcad-artifacts.ts` 与 `orcad-standalone-artifacts.ts`：** 核对 adapter 代码进入现有 sidecar 打包、`computer-sidecar` 1 MiB 包体预算与 Orca 安装包或远程清单不新增 DeskDive 二进制或脚本。
-- **独立复核后返修范围说明：** 在不改变 intent/spec 范围的前提下，按复核 FAIL 补齐：provider 管理 RPC 与 relay 的调用者拒绝测试；MCP/sidecar/provider 可等待优雅关闭、`session_stop`、超时进程树兜底与 drain/孤儿清理测试；`settings.update`/本地 IPC 的 provider 校验与 sidecar 同步；结构化 Confirm/通知映射、真实 `session_status`/`session_resume` 调用与能力矩阵文档；文档/技能指南补齐全部新错误码、SmartScreen/企业策略与故障排查；以及切换期间新请求等待旧 sidecar drain、显式内置 provider 的 `isAvailable` 守卫、`requireTools` 失败关闭客户端、zip `maxOutputLength`/原子安装、UI 目录或 exe 路径解析、非英文 locale 翻译、`en-runtime-required.json` 的 `upNext` 恢复与相应高价值测试。原计划中的「仅按实测能力启用」与「不自动批准 Confirm」保持不变，不新增独立 MCP 工具或技能。
+- **独立复核后返修范围说明：** 在不改变 intent/spec 范围的前提下，按复核 FAIL 补齐：provider 管理 RPC 与 relay 的调用者拒绝测试；MCP/sidecar/provider 可等待优雅关闭、`session_stop`、超时进程树兜底与 drain/孤儿清理测试；`settings.update`/本地 IPC 的 provider 校验与 sidecar 同步；结构化 Confirm/通知映射、真实 `session_status`/`session_resume` 调用与能力矩阵文档；文档/技能指南补齐全部新错误码、SmartScreen/企业策略与故障排查；以及切换期间新请求等待旧 sidecar drain、显式内置 provider 的 `isAvailable` 守卫、`requireTools` 失败关闭客户端、zip `maxOutputLength` 与受控目录替换、UI 目录或 exe 路径解析、非英文 locale 翻译、`en-runtime-required.json` 的 `upNext` 恢复与相应高价值测试。原计划中的「仅按实测能力启用」与「不自动批准 Confirm」保持不变，不新增独立 MCP 工具或技能。
+- **第二轮复核后返修范围说明（新增文件与安全/生命周期收紧）：** 新增 `src/main/computer/deskdive/deskdive-install-directory.ts`，将安装限制为不存在的新目录或带 Orca 管理标记的目录，拒绝已有非空/无标记目录与同名文件，使用唯一备份名并清理成功备份，文档改为准确描述「staging 后带备份的两步替换」而非原子目录交换；`deskdive-tool-errors.ts` 拆出 Confirm/通知分类与非错误成功结果检查；`computer-sidecar-process-messages.ts` 拆出响应处理、待处理请求清理与子进程 PID 跟踪。移除 sidecar 内部 `SHUTDOWN_TIMEOUT_MS` race，默认父进程关闭宽限改为 15 秒并保证 `forceKillChildTree`/跟踪子进程 PID 清理完成；`reconcileComputerProviderSettingsAfterWrite` 统一校验外部设置写入并在失败时回滚 provider 字段；`resolveDeskDiveExecutableInput`/`classifyDeskDivePathInput` 避免把带点目录误判为 exe 且 Install 按钮复用解析；`sidecar-client` 增加关闭/切换代次与调用重试避免旧 sidecar 重新启动；更新对应测试与能力矩阵假设记录。
 - **`.oxfmtrc.json`：** 将 `.workflow/**` 加入格式器忽略项，保留工作流文档自定义展示体与行尾两空格硬换行（格式器会改写这些规则）。
 - **`.workflow/001/deskdive-capability-matrix.md`（新增，独立复核后返修）：** 记录 2026-12-26 对 DeskDive v0.4.2 的只读实测：6 工具 schema、会话状态/恢复/停止结果、Confirm 行为边界、能力矩阵与验收限制。
 - **`src/main/runtime/rpc/methods/computer/computer-provider-admin.ts`（新增，独立复核后返修）：** 抽出 provider 管理 RPC 调用者策略，仅允许本机桌面与通过 person 校验的非浏览器配对桌面，拒绝 browser/mobile/agent/plugin/bot-share/无身份远程调用；relay admission 同步拦截浏览器对 provider 管理方法的转发。
@@ -85,7 +86,7 @@
    补解析器测试覆盖默认优先级、平台守卫、显式选择、不可用错误与无静默回退；  
    完成标志是现有 computer sidecar 与 provider 测试通过。
 4. **实现 DeskDive 一键下载安装、校验与更新检测服务（R3、R5、R6、R8、R10，spec 关注点 1、2、5）。**  
-   从官方 GitHub Release 获取 `deskdive-x86_64-pc-windows-msvc.zip`，必须校验 `SHA256SUMS` 与 SHA-256 后安全解压到宿主用户确认路径并原子登记，不捆绑进 Orca 安装包；  
+   从官方 GitHub Release 获取 `deskdive-x86_64-pc-windows-msvc.zip`，必须校验 `SHA256SUMS` 与 SHA-256 后安全解压到宿主用户确认路径并受控 staging/备份替换登记，不捆绑进 Orca 安装包；  
    锁定首版仅支持 v0.4.2，其他版本提示未验证，更新检查只查询并提示，不自动升级或启用未验证版本，校验失败、网络失败或路径非法返回规范错误且保持安装前状态；  
    完成标志是 Release 资产、校验、解压安全、版本锁定与更新提示测试通过。
 5. **实现 DeskDive MCP stdio 客户端、provider 适配器、映射与探测（R4、R5、R8，spec 关注点 2、4、5）。**  
@@ -128,7 +129,7 @@
   若仍无法达到只读观察与一次受控操作，按关注点 4 暂停实现并请 owner 决定改范围或放弃。
 - **自动下载、校验与更新检查引入供应链、路径安全与版本漂移风险（spec 关注点 1、2、5）。**  
   下载文件若来自非官方来源、校验缺失、zip 路径穿越或自动升级到未验证版本，会破坏信任模型并带来桌面控制风险；  
-  缓解方式是仅从 DeskDive 官方 GitHub Release 获取 `deskdive-x86_64-pc-windows-msvc.zip`，必须校验 `SHA256SUMS` 与 SHA-256，使用无 shell 的原子安全解压到宿主用户确认路径，不捆绑进 Orca 安装包；  
+  缓解方式是仅从 DeskDive 官方 GitHub Release 获取 `deskdive-x86_64-pc-windows-msvc.zip`，必须校验 `SHA256SUMS` 与 SHA-256，使用无 shell 的受控 staging/备份替换解压到宿主用户确认路径，不捆绑进 Orca 安装包；  
   首版仅支持 v0.4.2，其他版本提示未验证，检测更新只提示不自动升级，下载或校验失败保持原状态并清晰报错。
 - **启停、切换与故障回退可能留下在途动作或孤儿进程（spec 关注点 3、6）。**  
   DeskDive 与内置后端并存时，切换时机、在途请求与超时回收处理不当会造成状态不一致；  

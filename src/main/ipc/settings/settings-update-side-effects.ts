@@ -181,8 +181,17 @@ export async function applySettingsUpdateSideEffects(args: {
     rebuildAppMenu()
   }
   if ('computerUseProvider' in sanitizedArgs || 'deskdiveExecutablePath' in sanitizedArgs) {
-    const { syncComputerProviderConfig } = await import('../../computer/computer-provider-service')
-    syncComputerProviderConfig()
+    const { reconcileComputerProviderSettingsAfterWrite } =
+      await import('../../computer/computer-provider-service')
+    await reconcileComputerProviderSettingsAfterWrite({
+      store: {
+        getSettings: () => store.getSettings(),
+        updateSettings: (patch) => {
+          store.updateSettings(patch, { notifyListeners: true })
+        }
+      },
+      before
+    })
   }
 
   // Emit only allowlisted keys without raw values; new value kinds require matching schema support.

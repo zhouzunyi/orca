@@ -7,7 +7,6 @@ import {
 } from '../../../shared/computer/computer-provider-types'
 import { RuntimeClientError } from '../runtime-client-error'
 import { forceKillChildTree } from '../child-process-shutdown'
-import { isComputerSidecarDiagnostic, logComputerDiagnostic } from './computer-sidecar-diagnostics'
 import {
   isUnauthorizedPeerError,
   trackComputerSidecarStartup,
@@ -17,22 +16,25 @@ import { startComputerSidecarChild } from './computer-sidecar-launch'
 import { resolveComputerSidecarRuntime } from './computer-sidecar-runtime-exec'
 import {
   computerSidecarMissingMessage,
-  isComputerSidecarResponse,
   type ComputerSidecarMethod,
   type ComputerSidecarRequest
 } from './computer-sidecar-process-types'
-import { drainQueueThenShutdown, shutdownComputerSidecarChild } from './computer-sidecar-shutdown'
+import {
+  handleComputerSidecarMessage,
+  rejectAllSidecarPending,
+  SidecarDescendantTracker,
+  type SidecarPendingRequest
+} from './computer-sidecar-process-messages'
+import {
+  DEFAULT_SIDECAR_SHUTDOWN_GRACE_MS,
+  drainQueueThenShutdown,
+  shutdownComputerSidecarChild
+} from './computer-sidecar-shutdown'
 
 export {
   computerSidecarMissingMessage,
   type ComputerSidecarMethod
 } from './computer-sidecar-process-types'
-
-type PendingRequest = {
-  resolve: (value: unknown) => void
-  reject: (error: Error) => void
-  timer: NodeJS.Timeout
-}
 
 const REQUEST_TIMEOUT_MS = 60_000
 const IDLE_SHUTDOWN_MS = 2 * 60_000
@@ -45,9 +47,11 @@ export class ComputerSidecarProcess {
   private childListenerCleanup: (() => void) | null = null
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private nextId = 1
-  private pending = new Map<number, PendingRequest>()
+  private pending = new Map<number, SidecarPendingRequest>()
+  private readonly descendants = new SidecarDescendantTracker()
   private queueTail: Promise<void> | null = null
   private queueGeneration = 0
+  private accepting = true
   /** True while a desktop Bun child has not answered yet, so Electron can still take over from it. */
   private unprovenBunChild = false
   private avoidDesktopBunRuntime = false
@@ -59,6 +63,11 @@ export class ComputerSidecarProcess {
   ) {}
 
   call(method: ComputerSidecarMethod, params: unknown): Promise<unknown> {
+    if (!this.accepting) {
+      return Promise.reject(
+        new RuntimeClientError('accessibility_error', 'computer sidecar is shutting down')
+      )
+    }
     this.clearIdleTimer()
     const generation = this.queueGeneration
     const run = () => {
@@ -153,28 +162,44 @@ export class ComputerSidecarProcess {
     })
   }
 
-  drainAndShutdown(timeoutMs = 5_000): Promise<void> {
-    return drainQueueThenShutdown(this.queueTail, () => this.shutdown(timeoutMs), timeoutMs)
+  drainAndShutdown(
+    drainTimeoutMs = 5_000,
+    shutdownGraceMs = DEFAULT_SIDECAR_SHUTDOWN_GRACE_MS
+  ): Promise<void> {
+    this.accepting = false
+    return drainQueueThenShutdown(
+      this.queueTail,
+      () => this.shutdown(shutdownGraceMs),
+      drainTimeoutMs
+    )
   }
 
-  shutdown(timeoutMs = 5_000): Promise<void> {
+  async shutdown(timeoutMs = DEFAULT_SIDECAR_SHUTDOWN_GRACE_MS): Promise<void> {
+    this.accepting = false
     this.clearIdleTimer()
     const child = this.child
     if (!child) {
-      return Promise.resolve()
+      await this.descendants.cleanup()
+      return
     }
     this.child = null
     this.queueGeneration++
     this.cleanupActiveChildListeners()
-    for (const [id, pending] of this.pending) {
-      clearTimeout(pending.timer)
-      pending.reject(new RuntimeClientError('accessibility_error', 'computer sidecar shut down'))
-      this.pending.delete(id)
+    rejectAllSidecarPending(
+      this.pending,
+      new RuntimeClientError('accessibility_error', 'computer sidecar shut down')
+    )
+    try {
+      await shutdownComputerSidecarChild(child, { nextId: this.nextId++, graceMs: timeoutMs })
+    } finally {
+      await this.descendants.cleanup()
     }
-    return shutdownComputerSidecarChild(child, { nextId: this.nextId++, graceMs: timeoutMs })
   }
 
   private async ensureStarted(): Promise<ChildProcess> {
+    if (!this.accepting) {
+      throw new RuntimeClientError('accessibility_error', 'computer sidecar is shutting down')
+    }
     if (this.child && !this.child.killed) {
       return this.child
     }
@@ -221,31 +246,17 @@ export class ComputerSidecarProcess {
   }
 
   private handleMessage(message: unknown): void {
-    if (isComputerSidecarDiagnostic(message)) {
-      logComputerDiagnostic(message.message)
-      return
-    }
-    if (!isComputerSidecarResponse(message)) {
-      return
-    }
-    const pending = this.pending.get(message.id)
-    if (!pending) {
-      return
-    }
-    clearTimeout(pending.timer)
-    this.pending.delete(message.id)
-    if (message.ok) {
-      this.unprovenBunChild = false
-      this.health?.markAnswered()
-      pending.resolve(message.result)
-      return
-    }
-    const error = new RuntimeClientError(message.error.code, message.error.message)
-    // A sidecar that cannot reach its provider has not started usefully.
-    if (error.code !== 'unsupported_capability' && !isUnauthorizedPeerError(error)) {
-      this.health?.markAnswered()
-    }
-    pending.reject(error)
+    handleComputerSidecarMessage(message, {
+      pending: this.pending,
+      descendants: this.descendants,
+      onSuccess: () => {
+        this.unprovenBunChild = false
+        this.health?.markAnswered()
+      },
+      onAnswered: () => {
+        this.health?.markAnswered()
+      }
+    })
   }
 
   private handleExit(
@@ -261,16 +272,13 @@ export class ComputerSidecarProcess {
     this.child = null
     this.retireUnprovenBunRuntime('exit_before_ready', code)
     this.queueGeneration++
+    void this.descendants.cleanup()
     const detail = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`
     const error = new RuntimeClientError(
       'accessibility_error',
       `computer sidecar exited with ${detail}`
     )
-    for (const [id, pending] of this.pending) {
-      clearTimeout(pending.timer)
-      pending.reject(error)
-      this.pending.delete(id)
-    }
+    rejectAllSidecarPending(this.pending, error)
   }
 
   private handleError(child: ChildProcess, error: Error): void {
@@ -289,11 +297,8 @@ export class ComputerSidecarProcess {
     this.retireUnprovenBunRuntime(child.pid === undefined ? 'spawn_error' : 'ipc_error')
     this.queueGeneration++
     void forceKillChildTree(child)
-    for (const [id, pending] of this.pending) {
-      clearTimeout(pending.timer)
-      pending.reject(error)
-      this.pending.delete(id)
-    }
+    void this.descendants.cleanup()
+    rejectAllSidecarPending(this.pending, error)
   }
 
   private cleanupActiveChildListeners(): void {

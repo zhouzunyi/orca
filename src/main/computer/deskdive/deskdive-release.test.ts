@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { deflateRawSync } from 'node:zlib'
@@ -15,7 +15,15 @@ import {
   sha256Hex,
   verifySha256
 } from './deskdive-release'
-import { extractZipSafely, replaceInstallDirectory, safeZipEntryPath } from './deskdive-installer'
+import {
+  DESKDIVE_INSTALL_MARKER_FILENAME,
+  assertInstallDirectorySafe,
+  extractZipSafely,
+  installDeskDive,
+  replaceInstallDirectory,
+  safeZipEntryPath,
+  writeDeskDiveInstallMarker
+} from './deskdive-installer'
 
 function makeZip(
   entries: { name: string; data: Buffer; method?: number; uncompressedSize?: number }[]
@@ -169,24 +177,90 @@ describe('DeskDive release verification', () => {
     expect(resolveDeskDiveExecutableInput('C:\\DeskDive\\deskdive.exe')).toBe(
       'C:\\DeskDive\\deskdive.exe'
     )
+    expect(resolveDeskDiveExecutableInput('C:\\Tools\\DeskDive.v0.4.2')).toBe(
+      'C:\\Tools\\DeskDive.v0.4.2\\deskdive.exe'
+    )
+    expect(resolveDeskDiveExecutableInput('C:\\Tools\\DeskDive.v0.4.2\\deskdive.exe')).toBe(
+      'C:\\Tools\\DeskDive.v0.4.2\\deskdive.exe'
+    )
     expect(resolveDeskDiveExecutableInput('')).toBe('')
   })
 
-  it('atomically replaces an existing install directory and cleans up staging', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'orca-deskdive-replace-'))
+  it('refuses unmanaged existing folders, files and empty folders without deleting them', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'orca-deskdive-safety-'))
+    try {
+      const nonEmpty = join(dir, 'user-folder')
+      await mkdir(nonEmpty)
+      await writeFile(join(nonEmpty, 'notes.txt'), 'keep me')
+      await expect(assertInstallDirectorySafe(nonEmpty)).rejects.toThrow(/unmanaged/)
+      await expect(installDeskDive({ installDir: nonEmpty, platform: 'win32' })).rejects.toThrow(
+        /unmanaged/
+      )
+      expect(await readFile(join(nonEmpty, 'notes.txt'), 'utf8')).toBe('keep me')
+
+      const existingFile = join(dir, 'deskdive')
+      await writeFile(existingFile, 'not a folder')
+      await expect(assertInstallDirectorySafe(existingFile)).rejects.toThrow(/non-folder/)
+      await expect(
+        installDeskDive({ installDir: existingFile, platform: 'win32' })
+      ).rejects.toThrow(/non-folder/)
+      expect(await readFile(existingFile, 'utf8')).toBe('not a folder')
+
+      const emptyFolder = join(dir, 'empty')
+      await mkdir(emptyFolder)
+      await expect(assertInstallDirectorySafe(emptyFolder)).rejects.toThrow(/unmanaged/)
+      await expect(
+        installDeskDive({ installDir: join(dir, 'deskdive.exe'), platform: 'win32' })
+      ).rejects.toThrow(/folder, not an executable/)
+      expect(await readdir(join(dir, 'empty'))).toEqual([])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('upgrades only a marked Orca-managed directory and cleans up its backup', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'orca-deskdive-upgrade-'))
     try {
       const installDir = join(dir, 'deskdive')
       const stagingDir = join(dir, 'deskdive.staging')
       await mkdir(installDir)
       await mkdir(stagingDir)
+      await writeDeskDiveInstallMarker(installDir, '0.4.2')
       await writeFile(join(installDir, 'old.txt'), 'old')
       await writeFile(join(stagingDir, 'deskdive.exe'), 'new')
+      await writeDeskDiveInstallMarker(stagingDir, '0.4.2')
+
+      await expect(assertInstallDirectorySafe(installDir)).resolves.toBe('managed')
+      await replaceInstallDirectory(stagingDir, installDir)
+
+      expect(await readFile(join(installDir, 'deskdive.exe'), 'utf8')).toBe('new')
+      expect(await readFile(join(installDir, DESKDIVE_INSTALL_MARKER_FILENAME), 'utf8')).toContain(
+        'orca'
+      )
+      await expect(readFile(join(installDir, 'old.txt'))).rejects.toThrow()
+      await expect(readFile(join(stagingDir, 'deskdive.exe'))).rejects.toThrow()
+      expect((await readdir(dir)).filter((name) => name.includes('-backup-'))).toEqual([])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('installs into a new folder without deleting or blocking on stale backups', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'orca-deskdive-new-'))
+    try {
+      const installDir = join(dir, 'deskdive')
+      const stagingDir = join(dir, 'deskdive.staging')
+      const staleBackup = join(dir, '.deskdive-backup-stale')
+      await mkdir(stagingDir)
+      await mkdir(staleBackup)
+      await writeFile(join(stagingDir, 'deskdive.exe'), 'new')
+      await writeDeskDiveInstallMarker(stagingDir)
+      await writeFile(join(staleBackup, 'keep.txt'), 'crash leftover')
 
       await replaceInstallDirectory(stagingDir, installDir)
 
       expect(await readFile(join(installDir, 'deskdive.exe'), 'utf8')).toBe('new')
-      await expect(readFile(join(installDir, 'old.txt'))).rejects.toThrow()
-      await expect(readFile(join(stagingDir, 'deskdive.exe'))).rejects.toThrow()
+      expect(await readFile(join(staleBackup, 'keep.txt'), 'utf8')).toBe('crash leftover')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
